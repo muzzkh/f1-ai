@@ -13,6 +13,10 @@ on:
         description: Rebuild even if the site already shows the latest race
         type: boolean
         default: false
+      retranscribe:
+        description: Run speech recognition again on the latest race's team radio
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -40,6 +44,7 @@ jobs:
       - name: Build site
         env:
           FORCE: ${{ inputs.force }}
+          F1AI_RETRANSCRIBE: ${{ inputs.retranscribe && '1' || '' }}
         run: |
           if [ "$FORCE" = "true" ]; then
             python dashboard/build_site.py --repo-url "https://github.com/${{ github.repository }}"

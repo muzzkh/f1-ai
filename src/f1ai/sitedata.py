@@ -596,7 +596,7 @@ def engineer_payload(race: data.Session, transcripts: dict[str, str] | None = No
         stints_d = stint_rows.get(d, [])
         if stints_d:
             first = stints_d[0]
-            fresh = "new" if not first.StartTyreLife or first.StartTyreLife <= 1 else f"{int(first.StartTyreLife - 1)} laps old"
+            fresh = "new" if not first.StartTyreLife or first.StartTyreLife <= 1 else f"{int(first.StartTyreLife - 1)} lap{'' if int(first.StartTyreLife - 1) == 1 else 's'} old"
             add(0, "start", f"Started P{place(d, 0) or '-'} on {_TYRE.get(first.Compound, 'unknown tyres')}", f"A {fresh} set.")
 
         g0, p1 = place(d, 0), place(d, 1)
@@ -609,7 +609,7 @@ def engineer_payload(race: data.Session, transcripts: dict[str, str] | None = No
         for a, b in zip(stints_d, stints_d[1:]):
             n = int(a.EndLap)
             before, after = place(d, n - 1), place(d, min(n + 2, total))
-            parts = [f"From {_TYRE.get(a.Compound, 'the old set')} after {int(a.Laps)} laps to "
+            parts = [f"From {_TYRE.get(a.Compound, 'the old set')} after {int(a.Laps)} lap{'' if int(a.Laps) == 1 else 's'} to "
                      f"{'new' if not b.StartTyreLife or b.StartTyreLife <= 1 else 'used'} {_TYRE.get(b.Compound, 'tyres')}."]
             stop = stop_time.get((d, n))
             if stop is not None and pd.notna(stop.Stop):

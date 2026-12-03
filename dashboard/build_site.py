@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +54,8 @@ def engineer_log(race, folder: Path) -> dict:
             known = {e["url"]: e["text"] for d in old["drivers"] for e in d["events"] if e.get("url") and e.get("text") is not None}
         except (OSError, json.JSONDecodeError, KeyError):
             pass
+        if os.environ.get("F1AI_RETRANSCRIBE") == "1":  # run every clip again (used to test the workflow)
+            known = {}
         urls = data.team_radio(race)["url"].tolist()
         fresh = len([u for u in urls if u not in known])
         if fresh:
