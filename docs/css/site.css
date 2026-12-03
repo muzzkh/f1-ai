@@ -49,9 +49,9 @@ main { counter-reset: band; }
 .tile small { color: var(--chalk-2); font-size: .82rem; }
 
 /* dark timing panels that hold the graphics */
-#positions, #gaps, #stints, #pace, #traces, #progress, #readTrace, #options, .scroll, .replay__map, .tower, .lab__rebuilt, .corner {
+#positions, #gaps, #laptimes, #stints, #pace, #traces, #progress, #readTrace, #options, .scroll, .replay__map, .tower, .lab__rebuilt, .corner {
   background: var(--asphalt); color: var(--chalk); }
-#positions, #gaps, #stints, #pace, #traces, #progress, #readTrace, #options { padding: 18px 18px 10px; border-top: 6px solid var(--red); }
+#positions, #gaps, #laptimes, #stints, #pace, #traces, #progress, #readTrace, #options { padding: 18px 18px 10px; border-top: 6px solid var(--red); }
 svg.chart { display: block; overflow: visible; touch-action: pan-y; }
 .ax { font: 500 13px var(--cond); fill: var(--chalk-3); letter-spacing: .02em; }
 .ax--cap { font-weight: 700; letter-spacing: .08em; font-size: 12px; }
@@ -331,6 +331,57 @@ h1 em { font-style: inherit; opacity: .58; }
 .tools p { margin: 0; color: var(--ink-2); font-size: .88rem; }
 .codeblock { background: var(--asphalt); color: var(--chalk); border-left: 8px solid var(--yellow); padding: 16px 18px; overflow-x: auto; font: .84rem/1.7 ui-monospace, Consolas, monospace; margin: 0; }
 
+/* ============ up next, driver picker, drivers page ============ */
+.upnext { background: var(--asphalt); color: var(--chalk); }
+.upnext .wrap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; padding-top: 14px; padding-bottom: 14px; }
+.upnext .t-label { color: var(--yellow); opacity: 1; }
+.upnext b { font-size: 1.35rem; }
+.upnext span { color: var(--chalk-2); font-size: .92rem; }
+.upnext em { margin-left: auto; font: italic 700 1.25rem var(--cond); color: var(--yellow); }
+
+.pick { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 0 0 16px; }
+.pick label { display: flex; align-items: center; gap: 10px; }
+.pick .t-label { color: var(--chalk-2); opacity: 1; }
+.pick select { appearance: none; background: var(--asphalt-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23ffd23c' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right 12px center / 10px;
+  border: 2px solid var(--asphalt-line); color: var(--chalk); font: 700 1.05rem var(--cond); letter-spacing: .02em; padding: 7px 34px 7px 12px; max-width: 78vw; cursor: pointer; }
+.pick select:hover { border-color: var(--yellow); }
+a.row { transition: background var(--fast) var(--ease); }
+a.row:hover { background: var(--paper-2); }
+
+.teams { display: grid; gap: 30px; }
+.team { background: var(--card); border: 2px solid var(--ink); box-shadow: 8px 8px 0 var(--ink); }
+.team__head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; background: var(--team); color: var(--on); padding: 10px 18px; }
+.team__head h3 { margin: 0; font-size: clamp(1.3rem, 2.6vw, 2rem); }
+.team__head b { font: italic 800 1.5rem var(--cond); white-space: nowrap; }
+.team__body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 26px; padding: 16px 18px 6px; }
+.driver { min-width: 0; padding-bottom: 12px; }
+.driver__top { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.driver__top .t-display { font-size: clamp(2.2rem, 4.4vw, 3.4rem); }
+.driver__top span { font-weight: 700; line-height: 1.15; }
+.driver__top small { display: block; font-weight: 500; color: var(--ink-3); font-size: .82rem; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0 0 10px; }
+.stats div { background: var(--asphalt); color: var(--chalk); padding: 6px 10px; border-left: 5px solid var(--yellow); }
+.stats dt { font: 700 .74rem var(--cond); letter-spacing: .06em; text-transform: uppercase; color: var(--chalk-2); }
+.stats dd { margin: 0; font: italic 700 1.4rem/1.1 var(--cond); color: var(--yellow); }
+.form { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; }
+.form a { display: contents; }
+.form i { aspect-ratio: 1; display: grid; place-items: center; font: 700 .86rem var(--cond); font-style: normal; background: var(--paper-2); color: var(--ink-2); }
+.form i.is-win { background: var(--yellow); color: var(--ink); }
+.form i.is-podium { background: var(--ink); color: var(--chalk); }
+.form i.is-points { background: var(--ink-3); color: #fff; }
+.form i.is-out { background: transparent; border: 1.5px dashed var(--ink-3); color: var(--ink-3); }
+.h2h { grid-column: 1 / -1; border-top: 2px solid var(--ink); padding: 12px 0 10px; display: grid; gap: 8px; }
+.h2h__row { display: grid; grid-template-columns: 2.2em minmax(0, 1fr) 2.2em; gap: 2px 10px; align-items: center; }
+.h2h__row .t-label { grid-column: 1 / -1; text-align: center; font-size: .78rem; }
+.h2h__row b { font: italic 800 1.25rem var(--cond); }
+.h2h__row b:last-child { text-align: right; }
+.h2h__bar { display: flex; height: 20px; background: var(--paper-2); transform: skewX(var(--slant)); position: relative; }
+.h2h__bar i { display: block; height: 100%; background: var(--team); }
+.h2h__bar i + i { background: var(--ink); margin-left: auto; }
+.legendline { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 20px; font: 600 .92rem var(--cond); letter-spacing: .03em; text-transform: uppercase; color: var(--ink-2); }
+.legendline span { display: inline-flex; align-items: center; gap: 7px; }
+.legendline .form i { width: 22px; font-size: .78rem; }
+
 /* ============ small screens ============ */
 @media (max-width: 900px) {
   :root { --gutter: 16px; }
@@ -379,6 +430,11 @@ h1 em { font-style: inherit; opacity: .58; }
   .cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cell:last-child { grid-column: 1 / -1; }
   .hero__no { font-size: 11rem; bottom: auto; top: 42%; }
+  .upnext em { margin-left: 0; width: 100%; }
+  .team__body { grid-template-columns: minmax(0, 1fr); }
+  .team { box-shadow: 5px 5px 0 var(--ink); }
+  .h2h { grid-column: 1; }
+  .form { grid-template-columns: repeat(12, minmax(0, 1fr)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

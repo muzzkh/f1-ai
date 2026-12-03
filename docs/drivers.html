@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drivers · F1 AI</title>
+<meta name="description" content="Every driver's season at a glance, team by team: results race by race, and who has the upper hand over their team-mate in qualifying, in races and on pace.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Drivers · F1 AI">
+<meta property="og:description" content="Every driver's season at a glance, team by team: results race by race, and who has the upper hand over their team-mate in qualifying, in races and on pace.">
+<meta property="og:image" content="https://muzzkh.github.io/f1-ai/assets/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%2316161a%22/><path d=%22M7 20l4-8h14l-4 8z%22 fill=%22%23e3262e%22/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,62..125,400..900&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,600;1,700;1,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header class="nav" id="nav"></header>
+<main>
+  <section class="hero hero--plain">
+    <div class="wrap">
+      <p class="eyebrow t-label" id="eyebrow"></p>
+      <h1 class="t-display">Drivers<br><em>and team-mates</em></h1>
+      <p class="lede">A team-mate is the only rival in the same car, so that comparison says most about a driver. Here is every team's pair, race by race.</p>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <header class="band__head"><h2 class="t-display">Team by team</h2>
+        <p>Teams in championship order. The bars show who came out ahead: on the grid, at the flag (when both were classified), and by how much on clean-lap race pace.</p></header>
+      <div class="legendline" id="legend"></div>
+      <div class="teams" id="teams"></div>
+    </div>
+  </section>
+</main>
+<footer id="foot"></footer>
+<script type="module" src="js/drivers.js"></script>
+</body>
+</html>

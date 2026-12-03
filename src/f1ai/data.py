@@ -166,6 +166,7 @@ def schedule(year: int) -> pd.DataFrame:
                 "Sessions": [c for c in _SESSION_ORDER if c in codes],
                 "MeetingKey": m["meeting_key"],
                 "CircuitKey": m.get("circuit_key"),
+                "RaceStart": pd.Timestamp(codes["R"]["date_start"]),
                 "_sessions": codes,
             }
         )
@@ -237,6 +238,7 @@ class Session:
     race_control: pd.DataFrame
     total_laps: int
     _tel_cache: dict = field(default_factory=dict, repr=False)
+    pits: pd.DataFrame = field(default_factory=pd.DataFrame, repr=False)  # Driver, LapNumber, Lane, Stop (s)
 
     @property
     def is_race(self) -> bool:
@@ -457,6 +459,12 @@ def load_session(year: int, event: int | str, session: str = "R") -> Session:
             date_start=pd.Timestamp(meta["date_start"]), date_end=end,
             drivers=drivers, laps=laps, results=results, weather=weather, race_control=rc, total_laps=total,
         )
+        codes = dict(zip(drivers["DriverNumber"], drivers["Driver"]))
+        ses.pits = pd.DataFrame(
+            [{"Driver": codes[p["driver_number"]], "LapNumber": p.get("lap_number"),
+              "Lane": p.get("lane_duration") or p.get("pit_duration"), "Stop": p.get("stop_duration")}
+             for p in raw["pit"] if p.get("driver_number") in codes],
+            columns=["Driver", "LapNumber", "Lane", "Stop"])
         _SESSIONS[key] = ses
         return ses
 

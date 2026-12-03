@@ -43,14 +43,16 @@ step) that draw everything from JSON files in `docs/data/`.
 
 | Page | What is on it |
 |---|---|
-| `index.html` (Race) | Result, the real circuit with the race's fastest lap replaying on it (speed, gear and pedal layers, flat or in 3D with elevation), live instrument cluster, classification, full race replay, position and gap charts, tyre strategy, pace, strategy model |
-| `duel.html` | The two fastest qualifying laps raced against each other: both cars on the circuit, twin clusters, synced traces, every corner compared |
-| `season.html` | Calendar of every circuit outline, championship progression, points by round |
+| `index.html` (Race) | Result, the real circuit with the race's fastest lap replaying on it (speed, gear and pedal layers, flat or in 3D with elevation), live instrument cluster, classification, full race replay, position, gap and lap-time charts, tyre strategy, quickest pit stops, pace, strategy model |
+| `duel.html` | Any two drivers' qualifying laps raced against each other: both cars on the circuit, twin clusters, synced traces, every corner compared, plus the full qualifying order |
+| `season.html` | Calendar of every circuit outline, championship progression, points by round, countdown to the next race |
+| `drivers.html` | Every team's pair: season totals, results race by race, and the team-mate head-to-head on the grid, at the flag and on race pace |
 | `video.html` | The video reader at work: frames, the regions it reads, what it read against the truth |
 | `about.html` | The project, the MCP tools, how to run it |
 
-`?r=12` on the race and duel pages opens another weekend. `?t=31.5` opens the
-lap paused at that moment.
+`?r=12` on the race and duel pages opens another weekend, `?a=VER&b=HAM` on
+the duel page picks the two drivers, and `?t=31.5` opens the lap paused at that
+moment. The space bar plays and pauses the lap on the race page.
 
 Build the data:
 
@@ -60,8 +62,11 @@ Build the data:
 
 That builds the latest finished weekend plus the season, video lab and tool
 list. `--round 12` builds one weekend, `--all` every finished weekend not
-built yet, `--no-replay` skips the race replay (22 large downloads per race),
-`--if-new` does nothing when the latest weekend is already built.
+built yet, `--refresh` rebuilds every weekend already on the site (after a
+change to what the files hold), `--no-replay` skips the race replay (22 large
+downloads per race), `--no-laps` skips every driver's qualifying lap (about 40
+downloads per weekend), `--if-new` does nothing when the latest weekend is
+already built.
 
 The `Update website` workflow (`.github/workflows/update-site.yml`) runs every
 Monday at 06:00 UTC with `--if-new` and commits the result, so the site picks

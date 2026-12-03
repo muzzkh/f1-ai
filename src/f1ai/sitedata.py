@@ -115,11 +115,15 @@ def race_payload(race: data.Session) -> dict:
     laps = laps.assign(End=end.fillna(nxt))
     ends = laps.pivot_table(index="LapNumber", columns="Driver", values="End", aggfunc="first")
     leader = ends.min(axis=1)
+    times = laps.pivot_table(index="LapNumber", columns="Driver", values="LapTime", aggfunc="first")
+    pitted = laps[laps["PitIn"]].groupby("Driver")["LapNumber"].apply(list).to_dict()
     story = []
     for d in order:
         p = pos[d].reindex(lap_numbers) if d in pos else pd.Series(np.nan, index=lap_numbers)
         gap = (ends[d] - leader).dt.total_seconds().reindex(lap_numbers) if d in ends else pd.Series(np.nan, index=lap_numbers)
-        story.append({"code": d, "pos": r(p.values, 0), "gap": r(gap.values, 2)})
+        lap_t = times[d].reindex(lap_numbers) if d in times else pd.Series(np.nan, index=lap_numbers)
+        story.append({"code": d, "pos": r(p.values, 0), "gap": r(gap.values, 2), "lap": r(lap_t.values, 3),
+                      "pits": [int(x) for x in pitted.get(d, [])]})
 
     # neutralised periods, by lap
     status = laps.groupby("LapNumber")["TrackStatus"].agg(lambda s: s.mode().iloc[0] if len(s.mode()) else "GREEN")
@@ -147,6 +151,16 @@ def race_payload(race: data.Session) -> dict:
              "age": None if pd.isna(s.StartTyreLife) else int(s.StartTyreLife) - 1, "pace": s.MedianPace}
             for s in g.itertuples()]})
 
+    # pit stops, quickest first: time stationary where the feed has it, else time in the pit lane
+    pit_rows = []
+    if len(race.pits):
+        measure = "Stop" if race.pits["Stop"].notna().sum() >= 3 else "Lane"
+        ok = race.pits.dropna(subset=[measure])
+        ok = ok[(ok[measure] > 1.5) & (ok[measure] < 60)].sort_values(measure)
+        pit_rows = [{"code": p.Driver, "lap": None if pd.isna(p.LapNumber) else int(p.LapNumber),
+                     "seconds": round(float(getattr(p, measure)), 2), "measure": measure.lower()}
+                    for p in ok.itertuples() if p.Driver in st]
+
     strategy: dict = {"available": False}
     if race.code == "R":
         try:
@@ -166,7 +180,7 @@ def race_payload(race: data.Session) -> dict:
         "event": event_meta(race), "drivers": st, "results": results,
         "track": track_payload(trk, on.get("sectors"), pit), "lap": lap_payload(race, lap, on, st),
         "story": {"laps": lap_numbers, "series": story, "flags": flags},
-        "pace": pace_rows, "stints": stint_rows, "strategy": strategy,
+        "pace": pace_rows, "stints": stint_rows, "strategy": strategy, "pits": pit_rows,
     })
 
 
@@ -222,7 +236,7 @@ def season_payload(year: int, built: set[int], colors: dict[str, str] | None = N
         shape = track.outline(ev.CircuitKey, year)
         rounds.append({
             "round": int(ev.RoundNumber), "name": ev.EventName, "circuit": ev.Circuit, "country": ev.Country,
-            "date": ev.EventDate.strftime("%d %b"), "done": int(ev.RoundNumber) in done,
+            "date": ev.EventDate.strftime("%d %b"), "start": ev.RaceStart.isoformat(), "done": int(ev.RoundNumber) in done,
             "built": int(ev.RoundNumber) in built, "sprint": "S" in ev.Sessions,
             "winner": winners.get(int(ev.RoundNumber)),
             "outline": None if shape is None else {"x": r(shape["x"], 0), "y": r(shape["y"], 0),
@@ -363,3 +377,93 @@ def about_payload() -> dict:
 
     tools = asyncio.run(mcp_server.mcp.list_tools())
     return {"tools": [{"name": t.name, "about": " ".join((t.description or "").split())} for t in tools]}
+
+
+def laps_payload(quali: data.Session) -> dict:
+    """Every driver's fastest lap of a session on one circuit, plus the
+    classification, so any two drivers can be compared on the lap duel page."""
+    st = styles(quali)
+    trk, drivers = None, []
+    for code in data.driver_list(quali):
+        try:
+            lap = an.lap_telemetry(quali, code)
+        except data.DataError:
+            continue
+        if trk is None:
+            try:
+                trk = track.build_track(quali, lap)
+                first_sectors = _sectors(quali, lap)
+            except track.TrackError:
+                continue
+        on = track.lap_on_track(trk, lap, _sectors(quali, lap))
+        row = lap_payload(quali, lap, on, st)
+        row.update(line_x=r(on["line_x"]), line_y=r(on["line_y"]), top=float(on["speed"].max()),
+                   full_throttle=float((on["throttle"] >= 98).mean() * 100), braking=float((on["brake"] > 0).mean() * 100))
+        drivers.append(row)
+    if trk is None or len(drivers) < 2:
+        raise ValueError("Fewer than two laps with telemetry in this session.")
+    first = an.lap_telemetry(quali, drivers[0]["code"])
+    sectors = track.lap_on_track(trk, first, first_sectors).get("sectors")
+    res = an.results_frame(quali)
+    order = [{"pos": x.Pos, "code": x.Driver, "q1": getattr(x, "Q1_s", None), "q2": getattr(x, "Q2_s", None),
+              "q3": getattr(x, "Q3_s", None), "best": x.BestLap_s} for x in res.itertuples() if x.Driver in st]
+    return clean({"event": event_meta(quali), "session": quali.name, "track": track_payload(trk, sectors),
+                  "drivers": drivers, "styles": st, "results": order})
+
+
+def drivers_payload(races: list[dict], season: dict) -> dict:
+    """Season form for every driver and team-mate head-to-heads, worked out
+    from the race files already built (no new downloads)."""
+    races = sorted(races, key=lambda p: p["event"]["round"])
+    official = {d["code"]: d["points"][-1] if d["points"] else 0 for d in season["drivers"]}
+    info: dict[str, dict] = {}
+    for p in races:
+        rnd = p["event"]["round"]
+        pace = {x["code"]: x["median"] for x in p["pace"]}
+        for res in p["results"]:
+            d = info.setdefault(res["code"], {"code": res["code"], "results": []})
+            d.update(name=res["name"], team=res["team"], color=res["color"], number=p["drivers"].get(res["code"], {}).get("number"))
+            d["results"].append({"round": rnd, "pos": res["pos"], "grid": res["grid"], "points": res["points"] or 0,
+                                 "status": res["status"], "pace": pace.get(res["code"])})
+
+    def mean(vals):
+        vals = [v for v in vals if v is not None]
+        return round(sum(vals) / len(vals), 2) if vals else None
+
+    for d in info.values():
+        rs = d["results"]
+        finishes = [x["pos"] for x in rs if x["pos"]]
+        d.update(
+            points=official.get(d["code"], sum(x["points"] for x in rs)), starts=len(rs),
+            wins=sum(1 for v in finishes if v == 1), podiums=sum(1 for v in finishes if v <= 3),
+            best=min(finishes) if finishes else None, avg_grid=mean([x["grid"] for x in rs]),
+            avg_finish=mean(finishes),
+            gained=sum(x["grid"] - x["pos"] for x in rs if x["grid"] and x["pos"]))
+
+    teams: dict[str, list] = {}
+    for d in info.values():
+        teams.setdefault(d["team"], []).append(d)
+    out = []
+    for team, members in teams.items():
+        members.sort(key=lambda d: (-d["starts"], -d["points"]))
+        a, b = (members + [None])[:2]
+        h2h = None
+        if b:
+            ra = {x["round"]: x for x in a["results"]}
+            rb = {x["round"]: x for x in b["results"]}
+            both = sorted(set(ra) & set(rb))
+
+            def score(key):
+                pairs = [(ra[n][key], rb[n][key]) for n in both if ra[n][key] and rb[n][key]]
+                return [sum(1 for x, y in pairs if x < y), sum(1 for x, y in pairs if y < x)]
+
+            gaps = [ra[n]["pace"] - rb[n]["pace"] for n in both if ra[n]["pace"] and rb[n]["pace"]]
+            h2h = {"a": a["code"], "b": b["code"], "rounds": len(both), "race": score("pos"), "grid": score("grid"),
+                   "pace_gap": round(float(np.median(gaps)), 3) if gaps else None, "pace_rounds": len(gaps)}
+        members.sort(key=lambda d: -d["points"])
+        out.append({"team": team, "color": members[0]["color"], "points": sum(d["points"] for d in members),
+                    "drivers": members, "h2h": h2h})
+    table = {t["team"]: t["points"] for t in season.get("constructors", [])}
+    out.sort(key=lambda t: -t["points"])
+    return clean({"year": season["year"], "rounds": [{"round": p["event"]["round"], "name": p["event"]["name"]} for p in races],
+                  "teams": out, "constructors": table})

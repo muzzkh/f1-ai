@@ -116,3 +116,34 @@ def test_projection_onto_path():
 def test_format_laptime():
     assert an.format_laptime(87.47) == "1:27.470"
     assert an.format_laptime(float("nan")) == "-"
+
+
+def test_drivers_page_head_to_head():
+    from f1ai import sitedata
+
+    def race(rnd, rows, pace):
+        return {"event": {"round": rnd, "name": f"Race {rnd}"},
+                "drivers": {r[0]: {"number": i} for i, r in enumerate(rows, start=1)},
+                "results": [{"code": c, "name": c, "team": t, "color": "#111111", "pos": p, "grid": g, "points": pts,
+                             "status": "Finished" if p else "DNF"} for c, t, p, g, pts in rows],
+                "pace": [{"code": c, "median": m} for c, m in pace.items()]}
+
+    races = [
+        race(1, [("AAA", "Red", 1, 2, 25), ("BBB", "Red", 2, 1, 18), ("CCC", "Blue", 3, 3, 15)], {"AAA": 90.0, "BBB": 90.4}),
+        race(2, [("BBB", "Red", 1, 1, 25), ("AAA", "Red", None, 2, 0), ("CCC", "Blue", 2, 3, 18)], {"BBB": 91.0}),
+        race(3, [("AAA", "Red", 1, 1, 25), ("BBB", "Red", 3, 2, 15), ("CCC", "Blue", 2, 3, 18)], {"AAA": 89.0, "BBB": 89.2}),
+    ]
+    season = {"year": 2025, "drivers": [{"code": "AAA", "points": [25, 25, 50]}, {"code": "BBB", "points": [18, 43, 58]}],
+              "constructors": [{"team": "Red", "points": 108}]}
+    out = sitedata.drivers_payload(races, season)
+    red = next(t for t in out["teams"] if t["team"] == "Red")
+    h = red["h2h"]
+    a_first = h["a"] == "AAA"
+    assert sorted([h["a"], h["b"]]) == ["AAA", "BBB"]
+    assert h["grid"] == ([1, 2] if a_first else [2, 1])          # AAA started ahead once in three
+    assert h["race"] == ([2, 0] if a_first else [0, 2])          # the retirement is not counted
+    assert h["pace_gap"] == pytest.approx(-0.3 if a_first else 0.3, abs=1e-6) and h["pace_rounds"] == 2
+    aaa = next(d for d in red["drivers"] if d["code"] == "AAA")
+    assert (aaa["wins"], aaa["podiums"], aaa["starts"], aaa["points"]) == (2, 2, 3, 50)   # official points win over summed ones
+    assert aaa["gained"] == 1 and aaa["avg_finish"] == 1.0
+    assert out["teams"][0]["team"] == "Red" and out["constructors"]["Red"] == 108

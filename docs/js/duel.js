@@ -7,7 +7,40 @@ import { lin, INK, label } from "./charts.js";
 
 const ctx = await context();
 shell("duel.html", ctx);
-const D = await load(`${ctx.dir}/duel.json`);
+// With every driver's lap available, any two can be compared: the gap, the
+// corner numbers and the split of the lap are worked out here in the browser.
+function pairUp(all, A, B) {
+  const T = all.track, n = T.x.length, w = Math.max(3, Math.round(150 / T.step)), half = Math.floor(w / 2);
+  const diff = A.t.map((t, i) => B.t[i] - t), raw = new Array(n);
+  for (let i = 0; i < n; i++) { // ~150 m moving average: sample timestamps jitter by about 0.1 s
+    let s = 0;
+    for (let k = -half; k <= half; k++) s += diff[Math.min(n - 1, Math.max(0, i + k))];
+    raw[i] = s / (2 * half + 1);
+  }
+  const gap = B.time - A.time; // pinned to the official lap-time difference
+  const delta = raw.map((v, i) => +(v - raw[0] * (1 - i / (n - 1)) + (gap - raw[n - 1]) * (i / (n - 1))).toFixed(3));
+  const span = Math.round(75 / T.step), low = (arr, lo, hi) => Math.min(...arr.slice(lo, hi + 1));
+  const corners = T.corners.map((c) => {
+    const lo = Math.max(0, c.i - span), hi = Math.min(n - 1, c.i + span);
+    return { label: c.label, i: c.i, from: lo, to: hi, min_a: low(A.speed, lo, hi), min_b: low(B.speed, lo, hi), gain_a: delta[hi] - delta[lo] };
+  });
+  const minis = Array.from({ length: 25 }, (_, k) => {
+    const from = Math.round((k * (n - 1)) / 25), to = Math.round(((k + 1) * (n - 1)) / 25);
+    return { from, to, gain_a: delta[to] - delta[from] };
+  });
+  return { event: all.event, session: all.session, track: T, a: A, b: B, delta, gap: +gap.toFixed(3), corners, minis };
+}
+
+const all = ctx.info.laps ? await load(`${ctx.dir}/laps.json`) : null;
+const find = (code) => all?.drivers.find((d) => d.code === (code || "").toUpperCase());
+let D;
+if (all) {
+  const a = find(params.get("a")) ?? all.drivers[0];
+  const b = find(params.get("b")) ?? all.drivers.find((d) => d.code !== a.code);
+  D = pairUp(all, a, b.code === a.code ? all.drivers.find((d) => d.code !== a.code) : b);
+} else {
+  D = await load(`${ctx.dir}/duel.json`);
+}
 if (!D) {
   document.querySelector("main").innerHTML = `<div class="wrap"><p class="quiet" style="margin-top:60px">No lap duel is available for this weekend.</p></div>`;
   throw new Error("no duel data");
@@ -19,6 +52,33 @@ const n = T.x.length;
 
 document.title = `${A.code} v ${B.code} · ${E.name} ${E.year} · F1 AI`;
 $("eyebrow").innerHTML = [`${D.session}`, `Round ${E.round}`, `${E.circuit}, ${E.country}`].map((s) => `<span>${esc(s)}</span>`).join("");
+if (all) { // choose any two drivers
+  const opts = (sel) => all.drivers.map((d) => `<option value="${d.code}"${d.code === sel ? " selected" : ""}>${d.code} · ${esc(d.name)} · ${lapTime(d.time)}</option>`).join("");
+  $("pick").innerHTML = `<label><span class="t-label">Compare</span><select name="a" aria-label="First driver">${opts(A.code)}</select></label>
+    <label><span class="t-label">with</span><select name="b" aria-label="Second driver">${opts(B.code)}</select></label>`;
+  $("pick").hidden = false;
+  $("pick").addEventListener("change", () => {
+    const f = new FormData($("pick")), q = new URLSearchParams({ a: f.get("a"), b: f.get("b") });
+    if (ctx.round !== ctx.season.latest) q.set("r", ctx.round);
+    if (f.get("a") !== f.get("b")) location.search = q.toString();
+  });
+  const pole = all.results[0], quickest = Math.min(...all.results.map((r) => r.best ?? Infinity));
+  const worst = Math.max(...all.results.map((r) => (r.best ?? quickest) - quickest)) || 1;
+  const q = (v) => (v == null ? "" : lapTime(v));
+  $("order").innerHTML = all.results.map((r) => {
+    const d = all.styles[r.code] ?? {}, gap = r.best == null ? null : r.best - quickest;
+    const link = new URLSearchParams({ a: pole.code, b: r.code });
+    if (ctx.round !== ctx.season.latest) link.set("r", ctx.round);
+    const stages = [["Q1", r.q1], ["Q2", r.q2], ["Q3", r.q3]].filter(([, v]) => v != null).map(([k, v]) => `${k} ${q(v)}`).join(" · ");
+    const inner = `<span class="p t-num">${r.pos ?? "-"}</span><span class="bar"></span><span class="code">${esc(r.code)}</span>
+      <span class="who"><b>${esc(d.name ?? r.code)}</b><small>${esc(stages || d.team || "")}</small></span>
+      <span class="gapbar"><i style="width:${gap ? Math.max(1.5, (gap / worst) * 100) : 0}%"></i></span>
+      <span class="gap t-num">${gap == null ? "no time" : gap < 0.0005 ? lapTime(r.best) : "+" + gap.toFixed(3)}</span>`;
+    return r.code === pole.code || !find(r.code) ? `<div class="row" style="--team:${d.color ?? "#888"}">${inner}</div>`
+      : `<a class="row" href="duel.html?${link}" style="--team:${d.color ?? "#888"}" title="Compare ${esc(r.code)} with ${esc(pole.code)}">${inner}</a>`;
+  }).join("");
+  $("orderBand").hidden = false;
+}
 const faster = D.gap > 0 ? A : B;
 $("versus").innerHTML = `
   <div class="vs vs--a" style="--team:${colA};--on:${inkOn(colA)}"><span class="vs__code t-display">${esc(A.code)}</span>

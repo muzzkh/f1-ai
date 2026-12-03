@@ -48,7 +48,8 @@ export function storyChart(host, D, opts) {
     // opts.start (code -> grid slot) adds the starting grid as a point before lap 1
     const off = opts.start ? 1 : 0, X = off ? [0, ...laps] : laps;
     const x = lin(off ? 0 : 1, laps.length, m.l, W - m.r);
-    const yMax = opts.yMax, y = lin(opts.key === "pos" ? 1 : 0, yMax, m.t, H - m.b);
+    const yMax = opts.yMax, yMin = opts.yMin ?? (opts.key === "pos" ? 1 : 0), span = yMax - yMin;
+    const y = opts.flip ? lin(yMin, yMax, H - m.b, m.t) : lin(yMin, yMax, m.t, H - m.b);
     const xs = X.map(x);
 
     for (const f of flags) { // neutralised laps
@@ -75,10 +76,16 @@ export function storyChart(host, D, opts) {
       }
     }
 
+    if (opts.key === "lap") {
+      for (let v = Math.ceil(yMin); v <= yMax; v += span > 8 ? 2 : 1) {
+        el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: INK.hair, "stroke-width": 1, opacity: 0.5 }, svg);
+        label(svg, lapTime(v).slice(0, -4), { x: m.l - 8, y: y(v) + 3, "text-anchor": "end" });
+      }
+    }
     const lines = el("g", { "clip-path": `url(#clip-${opts.key})` }, svg), nodes = {};
     for (const s of series) {
       const d = drivers[s.code], vals = off ? [opts.start[s.code] ?? null, ...s[opts.key]] : s[opts.key];
-      const ys = vals.map((v) => (v == null ? null : y(Math.min(v, yMax * 1.2))));
+      const ys = vals.map((v) => (v == null ? null : y(Math.max(yMin - span, Math.min(v, yMax + span)))));
       const p = el("path", { d: path(xs, ys), fill: "none", stroke: d.color, "stroke-width": 2, "stroke-linejoin": "round",
         "stroke-dasharray": d.second ? DASH : null }, lines);
       nodes[s.code] = { p, ys };
@@ -95,7 +102,8 @@ export function storyChart(host, D, opts) {
     focus.on((code) => {
       for (const [c, n] of Object.entries(nodes)) {
         const on = !code || c === code;
-        n.p.setAttribute("opacity", on ? 1 : 0.14);
+        // 20-odd lap-time traces are a tangle until one is picked out, so they rest slightly faded
+        n.p.setAttribute("opacity", on ? (code || opts.key !== "lap" ? 1 : 0.62) : 0.14);
         n.p.setAttribute("stroke-width", code && on ? 3 : 2);
         for (const t of [n.a, n.b]) if (t) t.setAttribute("opacity", on ? 1 : 0.25);
       }
@@ -118,7 +126,8 @@ export function storyChart(host, D, opts) {
       const place = k >= 0 ? best.pos[k] : opts.start[best.code];
       tip.show(ev, `<b>${esc(d.name)}</b><span>${esc(d.team)}</span>
         <dl><dt>${k >= 0 ? "Lap" : "Start"}</dt><dd>${k >= 0 ? laps[k] : "grid"}</dd><dt>Position</dt><dd>P${place ?? "-"}</dd>
-        <dt>Gap to leader</dt><dd>${gap == null ? "-" : gap < 0.005 ? "leading" : "+" + gap.toFixed(1) + " s"}</dd></dl>`);
+        <dt>Gap to leader</dt><dd>${gap == null ? "-" : gap < 0.005 ? "leading" : "+" + gap.toFixed(1) + " s"}</dd>
+        ${k >= 0 && best.lap?.[k] != null ? `<dt>Lap time</dt><dd>${lapTime(best.lap[k])}${best.pits?.includes(laps[k]) ? " (pit)" : ""}</dd>` : ""}</dl>`);
     });
     hit.addEventListener("pointerleave", () => { focus.set(null); tip.hide(); dot.setAttribute("visibility", "hidden"); });
   });

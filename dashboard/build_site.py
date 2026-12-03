@@ -46,7 +46,7 @@ def is_current(out: Path) -> bool:
     return (built.get("year"), built.get("round")) == (year, rnd) and (round_dir(out, rnd) / "race.json").exists()
 
 
-def build_round(out: Path, year: int, rnd: int, replay: bool = True) -> dict:
+def build_round(out: Path, year: int, rnd: int, replay: bool = True, laps: bool = True) -> dict:
     race = data.load_session(year, rnd, "R")
     print(f"{race.title}")
     folder = round_dir(out, race.round)
@@ -54,6 +54,8 @@ def build_round(out: Path, year: int, rnd: int, replay: bool = True) -> dict:
     try:
         quali = data.load_session(year, race.round, "Q")
         write(folder / "duel.json", sitedata.duel_payload(quali))
+        if laps:
+            write(folder / "laps.json", sitedata.laps_payload(quali))
     except (data.DataError, ValueError, RuntimeError) as exc:
         print(f"  no lap duel for this weekend: {exc}")
     if replay:
@@ -65,11 +67,14 @@ def build_round(out: Path, year: int, rnd: int, replay: bool = True) -> dict:
 
 
 def build(out: Path, year: int | None, rounds: list[int] | None, everything: bool, repo_url: str,
-          replay: bool = True) -> None:
+          replay: bool = True, laps: bool = True, refresh: bool = False) -> None:
     latest_year, latest_round, _ = data.latest_completed_event()
     year = year or latest_year
     done = sorted(int(x) for x in data.completed_events(year)["RoundNumber"])
-    if everything:
+    if refresh:  # rebuild every weekend already on the site (after a change to what the files hold)
+        rounds = [x for x in done if (round_dir(out, x) / "race.json").exists()]
+        keep = {x for x in rounds if (round_dir(out, x) / "replay.json").exists()}
+    elif everything:
         rounds = [x for x in done if not (round_dir(out, x) / "race.json").exists()]
     elif not rounds:
         rounds = [latest_round if year == latest_year else done[-1]]
@@ -77,7 +82,7 @@ def build(out: Path, year: int | None, rounds: list[int] | None, everything: boo
     st: dict = {}
     for rnd in rounds:
         try:
-            st = build_round(out, year, rnd, replay)
+            st = build_round(out, year, rnd, replay and (not refresh or rnd in keep), laps)
         except (data.DataError, ValueError, RuntimeError) as exc:
             print(f"  round {rnd} skipped: {exc}")
 
@@ -95,10 +100,14 @@ def build(out: Path, year: int | None, rounds: list[int] | None, everything: boo
     for x in season["rounds"]:  # which optional pages exist for each weekend
         x["replay"] = (round_dir(out, x["round"]) / "replay.json").exists()
         x["duel"] = (round_dir(out, x["round"]) / "duel.json").exists()
+        x["laps"] = (round_dir(out, x["round"]) / "laps.json").exists()
     season["latest"] = max(built) if built else None
     season["repo"] = repo_url
     season["generated"] = datetime.now(timezone.utc).strftime("%d %B %Y")
     write(out / "data" / "season.json", season)
+    races = [json.loads((round_dir(out, x) / "race.json").read_text(encoding="utf-8")) for x in sorted(built)]
+    if races:
+        write(out / "data" / "drivers.json", sitedata.drivers_payload(races, season))
 
     # site-wide files: the shared instrument cluster, the video lab, the tool list
     from f1ai.video import cluster
@@ -129,14 +138,16 @@ def main() -> None:
     p.add_argument("--all", action="store_true", help="build every finished weekend that has no data yet")
     p.add_argument("--if-new", action="store_true", help="do nothing if the latest weekend is already built")
     p.add_argument("--no-replay", action="store_true", help="skip the race replay (22 large downloads per race)")
+    p.add_argument("--no-laps", action="store_true", help="skip every driver's qualifying lap (about 40 downloads per weekend)")
+    p.add_argument("--refresh", action="store_true", help="rebuild every weekend already on the site")
     p.add_argument("--out", default=str(ROOT / "docs"))
     p.add_argument("--repo-url", default="https://github.com/muzzkh/f1-ai")
     args = p.parse_args()
     out = Path(args.out)
-    if args.if_new and not (args.round or args.all) and is_current(out):
+    if args.if_new and not (args.round or args.all or args.refresh) and is_current(out):
         print("site already shows the latest race weekend; nothing to do")
         return
-    build(out, args.year, args.round, args.all, args.repo_url, not args.no_replay)
+    build(out, args.year, args.round, args.all, args.repo_url, not args.no_replay, not args.no_laps, args.refresh)
 
 
 if __name__ == "__main__":
