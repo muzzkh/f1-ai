@@ -32,6 +32,7 @@ VOCABULARY = (
 _FILLER = {"thank you.", "thanks for watching.", "you", ".", "thank you for watching.", "bye.", "music"}
 
 _model = None
+errors: list[str] = []  # why clips were left without a transcript, for the build log
 
 
 def available() -> bool:
@@ -58,9 +59,11 @@ def _fetch(url: str) -> Path | None:
         return path
     try:
         resp = requests.get(url, timeout=60, headers={"User-Agent": "f1ai/0.1"})
-    except requests.RequestException:
+    except requests.RequestException as exc:
+        errors.append(f"recording not downloaded: {type(exc).__name__}")
         return None
     if resp.status_code != 200 or len(resp.content) < 1000:
+        errors.append(f"recording not downloaded: HTTP {resp.status_code}")
         return None
     path.write_bytes(resp.content)
     return path
@@ -105,7 +108,8 @@ def transcribe(url: str) -> str | None:
         segments, _ = _load().transcribe(_decode(path), language="en", beam_size=5, initial_prompt=VOCABULARY,
                                          condition_on_previous_text=False, vad_filter=False)
         rows = [{"text": s.text, "avg_logprob": s.avg_logprob, "no_speech_prob": s.no_speech_prob} for s in segments]
-    except Exception:  # a clip the decoder cannot read is not worth failing a build over
+    except Exception as exc:  # a clip the decoder cannot read is not worth failing a build over
+        errors.append(f"{type(exc).__name__}: {exc}"[:240])
         return None
     return keep(rows)
 
