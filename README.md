@@ -45,6 +45,7 @@ step) that draw everything from JSON files in `docs/data/`.
 |---|---|
 | `index.html` (Race) | Result, the real circuit with the race's fastest lap replaying on it (speed, gear and pedal layers, flat or in 3D with elevation), live instrument cluster, classification, full race replay, position, gap and lap-time charts, tyre strategy, quickest pit stops, pace, strategy model |
 | `duel.html` | Any two drivers' qualifying laps raced against each other: both cars on the circuit, twin clusters, synced traces, every corner compared, plus the full qualifying order |
+| `engineer.html` | One driver's race as a log: the team radio that was broadcast (as recordings), each pit stop and what it was up against, passes, safety cars and stewards' notices, with the car's position, tyres and gap at every moment |
 | `season.html` | Calendar of every circuit outline, championship progression, points by round, countdown to the next race |
 | `drivers.html` | Every team's pair: season totals, results race by race, and the team-mate head-to-head on the grid, at the flag and on race pace |
 | `video.html` | The video reader at work: frames, the regions it reads, what it read against the truth |
@@ -67,6 +68,12 @@ change to what the files hold), `--no-replay` skips the race replay (22 large
 downloads per race), `--no-laps` skips every driver's qualifying lap (about 40
 downloads per weekend), `--if-new` does nothing when the latest weekend is
 already built.
+
+**Team radio.** The timing feed carries recordings of the messages that were
+broadcast, not transcripts, and only for some cars. The engineer page plays
+them from the official timing server at the point in the race where they
+happened; nothing is copied into this repository. The strategy readings beside
+them (undercut, covering a rival) are inferred from timing data.
 
 The `Update website` workflow (`.github/workflows/update-site.yml`) runs every
 Monday at 06:00 UTC with `--if-new` and commits the result, so the site picks

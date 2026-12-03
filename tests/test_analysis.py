@@ -147,3 +147,34 @@ def test_drivers_page_head_to_head():
     assert (aaa["wins"], aaa["podiums"], aaa["starts"], aaa["points"]) == (2, 2, 3, 50)   # official points win over summed ones
     assert aaa["gained"] == 1 and aaa["avg_finish"] == 1.0
     assert out["teams"][0]["team"] == "Red" and out["constructors"]["Red"] == 108
+
+
+def test_engineer_log(race, monkeypatch):
+    from f1ai import data, sitedata
+
+    start = race.laps["LapStart"].min()
+    monkeypatch.setattr(data, "team_radio", lambda ses: pd.DataFrame(
+        {"date": [start + pd.Timedelta(seconds=600)], "Driver": ["AAA"], "url": ["https://example.test/clip.mp3"]}))
+    monkeypatch.setattr(data, "overtakes", lambda ses: pd.DataFrame(columns=["date", "by", "on", "position"]))
+    out = sitedata.engineer_payload(race)
+    log = {d["code"]: d for d in out["drivers"]}
+    kinds = [e["kind"] for e in log["AAA"]["events"]]
+    assert kinds[0] == "start" and kinds[-1] == "finish" and kinds.count("pit") == 1
+    radio = next(e for e in log["AAA"]["events"] if e["kind"] == "radio")
+    assert radio["url"].endswith("clip.mp3") and radio["lap"] == 7        # 600 s at about 90 s a lap
+    assert radio["tyre"] == "MEDIUM" and radio["pos"] == 1                # the situation at that moment
+    assert log["AAA"]["radio"] == 1 and log["BBB"]["radio"] == 0
+    stop = next(e for e in log["AAA"]["events"] if e["kind"] == "pit")
+    assert stop["lap"] == 20 and "mediums" in stop["detail"] and "hards" in stop["title"]
+    assert [e["lap"] for e in log["DDD"]["events"] if e["kind"] == "pit"] == [15, 40]
+    assert len(log["AAA"]["places"]) == TOTAL + 1
+
+
+def test_race_control_notices_are_put_in_plain_words():
+    from f1ai.sitedata import _notice
+
+    assert _notice("CAR 44 (HAM) TIME 1:23.456 DELETED - TRACK LIMITS AT TURN 4 LAP 12 15:01:02") == \
+        "Lap time 1:23.456 deleted for track limits at turn 4"
+    assert _notice("FIA STEWARDS: 5 SECOND TIME PENALTY FOR CAR 1 (VER) - SPEEDING IN THE PIT LANE") == "5-second time penalty"
+    assert _notice("INCIDENT INVOLVING CAR 12 (ANT) NOTED - UNSAFE RELEASE") == "Noted by race control: unsafe release"
+    assert _notice("WAVED BLUE FLAG FOR CAR 44 (HAM) TIMED AT 15:01:47") is None

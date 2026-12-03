@@ -711,3 +711,16 @@ def neutralised(ses: Session) -> list[tuple[pd.Timestamp, pd.Timestamp, str]]:
         return []
     rc["date"] = _utc(rc["date"])
     return _neutralised_intervals(rc)
+
+
+def team_radio(ses: Session) -> pd.DataFrame:
+    """Radio messages that were broadcast: date, Driver, url (an MP3 on the
+    official timing server). The feed has recordings only, no transcripts,
+    and covers only the drivers whose messages went out on the broadcast."""
+    raw = pd.DataFrame(_openf1("team_radio", session_key=ses.session_key))
+    cols = ["date", "Driver", "url"]
+    if raw.empty:
+        return pd.DataFrame(columns=cols)
+    codes = dict(zip(ses.drivers["DriverNumber"], ses.drivers["Driver"]))
+    out = pd.DataFrame({"date": _utc(raw["date"]), "Driver": raw["driver_number"].map(codes), "url": raw["recording_url"]})
+    return out.dropna(subset=["Driver", "url"]).sort_values("date").reset_index(drop=True)

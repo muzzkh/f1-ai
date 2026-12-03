@@ -184,13 +184,14 @@ if (params.get("view") === "3d") { setView("3d"); render(); relief.draw(); }
 
 // ---------- classification ----------
 const top = R.slice(0, 10), maxGap = Math.max(...top.map((d) => d.gap ?? 0)) || 1;
+const rowTag = ctx.info.engineer ? "a" : "div";
 $("rows").innerHTML = top.map((d, i) => `
-  <div class="row" style="--team:${d.color}">
+  <${rowTag} class="row" style="--team:${d.color}"${ctx.info.engineer ? ` href="engineer.html?d=${d.code}${ctx.round !== ctx.season.latest ? `&r=${ctx.round}` : ""}" title="Follow ${esc(d.name)}'s race"` : ""}>
     <span class="p t-num">${d.pos ?? "-"}</span><span class="bar"></span><span class="code">${esc(d.code)}</span>
     <span class="who"><b>${esc(d.name)}</b><small>${esc(d.team)}</small></span>
     <span class="gapbar${d.gap == null && i ? " is-lapped" : ""}"><i style="width:${d.gap ? Math.max(1.5, (d.gap / maxGap) * 100) : 0}%"></i></span>
     <span class="gap t-num">${i === 0 ? "Winner" : d.gap != null ? "+" + d.gap.toFixed(3) : esc(d.status)}</span>
-  </div>`).join("");
+  </${rowTag}>`).join("");
 
 // ---------- race story ----------
 const order = D.story.series.map((s) => s.code);

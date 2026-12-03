@@ -467,3 +467,244 @@ def drivers_payload(races: list[dict], season: dict) -> dict:
     out.sort(key=lambda t: -t["points"])
     return clean({"year": season["year"], "rounds": [{"round": p["event"]["round"], "name": p["event"]["name"]} for p in races],
                   "teams": out, "constructors": table})
+
+
+_TYRE = {"SOFT": "softs", "MEDIUM": "mediums", "HARD": "hards", "INTERMEDIATE": "intermediates", "WET": "wets"}
+
+
+def _notice(message: str) -> str | None:
+    """A race-control notice about a car, in plain words. None if it is not one worth showing."""
+    import re
+
+    m = message.upper()
+    hit = re.search(r"TIME ([\d:.]+) DELETED - TRACK LIMITS AT TURN (\d+)", m)
+    if hit:
+        return f"Lap time {hit.group(1)} deleted for track limits at turn {hit.group(2)}"
+    hit = re.search(r"(\d+) SECOND TIME PENALTY", m)
+    if hit:
+        return f"{hit.group(1)}-second time penalty"
+    for key, text in (("DRIVE THROUGH PENALTY", "Drive-through penalty"), ("STOP/GO PENALTY", "Stop-go penalty"),
+                      ("BLACK AND WHITE FLAG", "Black-and-white warning flag"), ("NO FURTHER", "Stewards: no further action"),
+                      ("UNDER INVESTIGATION", "Placed under investigation")):
+        if key in m:
+            return text
+    hit = re.search(r"NOTED - ([A-Z /-]+)", m)
+    if hit:
+        return "Noted by race control: " + hit.group(1).strip(" -").lower()
+    return None
+
+
+def engineer_payload(race: data.Session) -> dict:
+    """Each driver's race as their engineer would log it: the radio messages
+    that were broadcast (as recordings; the feed has no transcripts), pit
+    stops and what they were trying to do, passes, safety cars and
+    race-control notices, each with the situation at that moment.
+
+    The strategy readings (undercut, covering a rival) are inferred from
+    timing data, not taken from the teams.
+    """
+    import re
+
+    st = styles(race)
+    res = an.results_frame(race)
+    laps = an.laps_frame(race)
+    end = laps["LapStart"] + pd.to_timedelta(laps["LapTime"], unit="s")
+    laps = laps.assign(End=end.fillna(laps.groupby("Driver")["LapStart"].shift(-1)))
+    lap1 = laps[laps["LapNumber"] == 1].set_index("Driver")["LapTime"]
+    lap2 = laps[laps["LapNumber"] == 2].set_index("Driver")["LapStart"]
+    starts = (lap2 - pd.to_timedelta(lap1, unit="s")).dropna()
+    if starts.empty:
+        raise ValueError("Cannot place the start of this race in time.")
+    t0 = starts.min()
+    ends = laps.pivot_table(index="LapNumber", columns="Driver", values="End", aggfunc="first")
+    pos = an.position_chart(race)
+    total = race.total_laps
+    by_driver = {d: g.set_index("LapNumber") for d, g in laps.groupby("Driver")}
+    stint_rows = {d: list(g.itertuples()) for d, g in an.stints(race).groupby("Driver")}
+    pit_laps = {d: sorted(int(x) for x in g.index[g["PitIn"]]) for d, g in by_driver.items()}
+    stop_time = {(p.Driver, int(p.LapNumber)): p for p in race.pits.itertuples() if not pd.isna(p.LapNumber)}
+    neutral = []  # (first lap, last lap, kind)
+    status = laps.groupby("LapNumber")["TrackStatus"].agg(lambda x: x.mode().iloc[0] if len(x.mode()) else "GREEN")
+    for n in range(1, total + 1):
+        k = status.get(n, "GREEN")
+        if k != "GREEN" and neutral and neutral[-1][2] == k and neutral[-1][1] == n - 1:
+            neutral[-1][1] = n
+        elif k != "GREEN":
+            neutral.append([n, n, k])
+
+    def place(d, n):
+        """Position at the end of lap n (grid before the start)."""
+        if n <= 0:
+            row = res[res["Driver"] == d]
+            return None if row.empty or pd.isna(row.iloc[0]["Grid"]) else int(row.iloc[0]["Grid"])
+        if d in pos and n in pos.index and pd.notna(pos.at[n, d]):
+            return int(pos.at[n, d])
+        return None
+
+    def lap_at(d, when):
+        col = ends[d].dropna() if d in ends else pd.Series(dtype="datetime64[ns, UTC]")
+        return int((col <= when).sum()) + 1
+
+    def situation(d, n):
+        """Where the driver stood going into lap n."""
+        out = {"pos": place(d, n - 1)}
+        if d in by_driver and n in by_driver[d].index:
+            row = by_driver[d].loc[n]
+            if row["Compound"] in _TYRE:
+                out["tyre"], out["age"] = row["Compound"], None if pd.isna(row["TyreLife"]) else int(row["TyreLife"])
+        p = out["pos"]
+        if p and p > 1 and n - 1 in pos.index:
+            ahead = [c for c in pos.columns if pd.notna(pos.at[n - 1, c]) and int(pos.at[n - 1, c]) == p - 1]
+            if ahead and d in ends and ahead[0] in ends and pd.notna(ends.at[n - 1, d]) and pd.notna(ends.at[n - 1, ahead[0]]):
+                gap = (ends.at[n - 1, d] - ends.at[n - 1, ahead[0]]).total_seconds()
+                if 0 <= gap < 120:
+                    out["ahead"], out["gap"] = ahead[0], round(gap, 1)
+        return out
+
+    def rival(d, n, offset):
+        p = place(d, n)
+        if not p or n not in pos.index:
+            return None
+        hit = [c for c in pos.columns if pd.notna(pos.at[n, c]) and int(pos.at[n, c]) == p + offset]
+        return hit[0] if hit else None
+
+    def ahead_of(d, other, n):
+        a, b = place(d, min(n, total)), place(other, min(n, total))
+        return None if a is None or b is None else a < b
+
+    radio = data.team_radio(race)
+    passes = data.overtakes(race)
+    numbers = dict(zip(race.drivers["DriverNumber"].astype(int), race.drivers["Driver"]))
+    rc = race.race_control.copy()
+    if len(rc):
+        rc["date"] = pd.to_datetime(rc["date"], utc=True, format="ISO8601")
+
+    drivers = []
+    for d in data.driver_list(race):
+        if d not in st or d not in by_driver:
+            continue
+        ev = []
+
+        def add(n, kind, title, detail="", when=None, **extra):
+            ev.append({"lap": int(n), "t": None if when is None else round(float((when - t0).total_seconds()), 1),
+                       "kind": kind, "title": title, "detail": detail, **situation(d, max(1, int(n))), **extra})
+
+        row = res[res["Driver"] == d].iloc[0]
+        stints_d = stint_rows.get(d, [])
+        if stints_d:
+            first = stints_d[0]
+            fresh = "new" if not first.StartTyreLife or first.StartTyreLife <= 1 else f"{int(first.StartTyreLife - 1)} laps old"
+            add(0, "start", f"Started P{place(d, 0) or '-'} on {_TYRE.get(first.Compound, 'unknown tyres')}", f"A {fresh} set.")
+
+        g0, p1 = place(d, 0), place(d, 1)
+        if g0 and p1 and g0 != p1:
+            k = abs(g0 - p1)
+            add(1, "pass" if p1 < g0 else "lost", f"{'Gained' if p1 < g0 else 'Lost'} {k} place{'s' if k > 1 else ''} on the first lap",
+                f"P{g0} on the grid, P{p1} at the end of lap 1.")
+
+        # pit stops: what changed, what it cost, and what it was up against
+        for a, b in zip(stints_d, stints_d[1:]):
+            n = int(a.EndLap)
+            before, after = place(d, n - 1), place(d, min(n + 2, total))
+            parts = [f"From {_TYRE.get(a.Compound, 'the old set')} after {int(a.Laps)} laps to "
+                     f"{'new' if not b.StartTyreLife or b.StartTyreLife <= 1 else 'used'} {_TYRE.get(b.Compound, 'tyres')}."]
+            stop = stop_time.get((d, n))
+            if stop is not None and pd.notna(stop.Stop):
+                parts.append(f"Stationary for {stop.Stop:.1f} s.")
+            elif stop is not None and pd.notna(stop.Lane):
+                parts.append(f"{stop.Lane:.1f} s in the pit lane.")
+            calm = next((k for lo, hi, k in neutral if lo <= n <= hi or lo <= n + 1 <= hi), None)
+            if calm:
+                parts.append({"SC": "Taken under the safety car, when a stop costs far less time.",
+                              "VSC": "Taken under the virtual safety car, when a stop costs less time.",
+                              "RED": "Taken around the red flag."}[calm])
+            reads = []
+            front, back = rival(d, n - 1, -1), rival(d, n - 1, 1)
+            if front and not calm:
+                theirs = pit_laps.get(front, [])
+                later = [x for x in theirs if n < x <= n + 4]
+                earlier = [x for x in theirs if n - 4 <= x < n]
+                if later:
+                    won = ahead_of(d, front, later[0] + 2)
+                    k = later[0] - n
+                    reads.append(f"Stopped {k} lap{'s' if k > 1 else ''} before {front}, the car ahead: "
+                                 + ("the undercut worked and they came out in front." if won else "the undercut did not come off." if won is False else "the result is unclear."))
+                elif earlier:
+                    won = ahead_of(d, front, n + 2)
+                    k = n - earlier[-1]
+                    reads.append(f"Stayed out {k} lap{'s' if k > 1 else ''} longer than {front}, the car ahead: "
+                                 + ("came out in front (an overcut)." if won else "still behind after the stops." if won is False else "the result is unclear."))
+            if back and not calm:
+                earlier = [x for x in pit_laps.get(back, []) if n - 4 <= x < n]
+                if earlier:
+                    kept = ahead_of(d, back, n + 2)
+                    k = n - earlier[-1]
+                    reads.append(f"Covering {back}, who had stopped {k} lap{'s' if k > 1 else ''} earlier from behind: "
+                                 + ("kept the place." if kept else "lost the place to the undercut." if kept is False else "the result is unclear."))
+            if before and after:
+                parts.append(f"P{before} before the stop, P{after} two laps after it.")
+            when = by_driver[d].loc[n, "End"] if n in by_driver[d].index else None
+            add(n, "pit", f"Pit stop: {_TYRE.get(b.Compound, 'tyres')}", " ".join(parts + reads),
+                when if pd.notna(when) else None, reads=reads)
+
+        # safety cars the driver did not use
+        for lo, hi, kind in neutral:
+            if kind in ("SC", "VSC") and not any(lo <= x <= hi for x in pit_laps.get(d, [])) and place(d, lo - 1):
+                name = "safety car" if kind == "SC" else "virtual safety car"
+                add(lo, "flag", f"Stayed out under the {name}", f"Laps {lo} to {hi}. Others used it for a cheaper stop; this car kept track position.")
+
+        # passes, ignoring the reshuffles of a pit stop
+        def pitting(code, n):
+            return any(x in (n, n - 1) for x in pit_laps.get(code, []))
+
+        seen = set()
+        for o in passes.itertuples():
+            by, on = numbers.get(o.by), numbers.get(o.on)
+            if d not in (by, on) or not by or not on:
+                continue
+            n = lap_at(d, o.date)
+            other = on if by == d else by
+            if n <= 1 or n > total or pitting(by, n) or pitting(on, n) or (other, n, by == d) in seen:
+                continue
+            seen.add((other, n, by == d))
+            spot = "" if pd.isna(o.position) else f" for P{int(o.position)}"
+            add(n, "pass" if by == d else "lost", f"Passed {other}{spot}" if by == d else f"Passed by {other}", "", o.date, other=other)
+
+        # race-control notices about this car
+        for m in rc.itertuples() if len(rc) else []:
+            text = str(m.message)
+            if f"({d})" not in text:
+                continue
+            words = _notice(text)
+            if words and (m.date - t0).total_seconds() > -60:
+                others = [c for c in re.findall(r"\(([A-Z]{3})\)", text) if c != d]
+                add(lap_at(d, m.date), "control", words, f"With {' and '.join(others)}." if others else "", m.date)
+
+        # radio that was broadcast
+        mine = radio[radio["Driver"] == d]
+        for m in mine.itertuples():
+            n = lap_at(d, m.date)
+            if (m.date - t0).total_seconds() < -900 or n > total + 1:
+                continue  # long before the start, or well after the flag
+            add(min(n, total), "radio", "Team radio", "", m.date, url=m.url, after=n > total)
+
+        if pd.notna(row["Pos"]):
+            gap = "" if pd.isna(row.get("Gap_s")) or not row.get("Gap_s") else f" {float(row['Gap_s']):.1f} s behind the winner."
+            add(total + 1, "finish", f"Finished P{int(row['Pos'])}", f"From P{place(d, 0) or '-'} on the grid.{gap}")
+        else:
+            last = int(by_driver[d].index.max())
+            add(last + 1, "finish", f"Did not finish ({row['Status']})", f"Stopped after {last} lap{'s' if last != 1 else ''}.")
+
+        order = {"start": 0, "flag": 1, "pit": 2, "control": 3, "pass": 4, "lost": 4, "radio": 5, "finish": 9}
+        ev.sort(key=lambda e: (e["lap"], e["t"] if e["t"] is not None else -1, order[e["kind"]]))
+        best = by_driver[d]["LapTime"].where(by_driver[d]["IsAccurate"]).idxmin() if by_driver[d]["IsAccurate"].any() else None
+        drivers.append({
+            **st[d], "grid": place(d, 0), "pos": row["Pos"], "status": row["Status"], "points": row["Points"],
+            "radio": int(len([e for e in ev if e["kind"] == "radio"])), "stops": len(pit_laps.get(d, [])),
+            "best_lap": None if best is None else {"lap": int(best), "time": float(by_driver[d].at[best, "LapTime"])},
+            "places": [place(d, n) for n in range(0, total + 1)],
+            "stints": [{"compound": s.Compound, "from": s.StartLap, "to": s.EndLap, "laps": s.Laps} for s in stints_d],
+            "events": ev,
+        })
+    return clean({"event": event_meta(race), "laps": total,
+                  "neutral": [{"from": lo, "to": hi, "kind": k} for lo, hi, k in neutral], "drivers": drivers})

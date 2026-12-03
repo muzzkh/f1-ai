@@ -46,10 +46,13 @@ def is_current(out: Path) -> bool:
     return (built.get("year"), built.get("round")) == (year, rnd) and (round_dir(out, rnd) / "race.json").exists()
 
 
-def build_round(out: Path, year: int, rnd: int, replay: bool = True, laps: bool = True) -> dict:
+def build_round(out: Path, year: int, rnd: int, replay: bool = True, laps: bool = True, only: str | None = None) -> dict:
     race = data.load_session(year, rnd, "R")
     print(f"{race.title}")
     folder = round_dir(out, race.round)
+    if only == "engineer":  # just this one file, for a quick backfill
+        write(folder / "engineer.json", sitedata.engineer_payload(race))
+        return sitedata.styles(race)
     write(folder / "race.json", sitedata.race_payload(race))
     try:
         quali = data.load_session(year, race.round, "Q")
@@ -58,6 +61,10 @@ def build_round(out: Path, year: int, rnd: int, replay: bool = True, laps: bool 
             write(folder / "laps.json", sitedata.laps_payload(quali))
     except (data.DataError, ValueError, RuntimeError) as exc:
         print(f"  no lap duel for this weekend: {exc}")
+    try:
+        write(folder / "engineer.json", sitedata.engineer_payload(race))
+    except (data.DataError, ValueError, RuntimeError) as exc:
+        print(f"  no engineer log for this weekend: {exc}")
     if replay:
         try:
             write(folder / "replay.json", sitedata.replay_payload(race))
@@ -67,7 +74,7 @@ def build_round(out: Path, year: int, rnd: int, replay: bool = True, laps: bool 
 
 
 def build(out: Path, year: int | None, rounds: list[int] | None, everything: bool, repo_url: str,
-          replay: bool = True, laps: bool = True, refresh: bool = False) -> None:
+          replay: bool = True, laps: bool = True, refresh: bool = False, only: str | None = None) -> None:
     latest_year, latest_round, _ = data.latest_completed_event()
     year = year or latest_year
     done = sorted(int(x) for x in data.completed_events(year)["RoundNumber"])
@@ -82,7 +89,7 @@ def build(out: Path, year: int | None, rounds: list[int] | None, everything: boo
     st: dict = {}
     for rnd in rounds:
         try:
-            st = build_round(out, year, rnd, replay and (not refresh or rnd in keep), laps)
+            st = build_round(out, year, rnd, replay and (not refresh or rnd in keep), laps, only)
         except (data.DataError, ValueError, RuntimeError) as exc:
             print(f"  round {rnd} skipped: {exc}")
 
@@ -101,6 +108,7 @@ def build(out: Path, year: int | None, rounds: list[int] | None, everything: boo
         x["replay"] = (round_dir(out, x["round"]) / "replay.json").exists()
         x["duel"] = (round_dir(out, x["round"]) / "duel.json").exists()
         x["laps"] = (round_dir(out, x["round"]) / "laps.json").exists()
+        x["engineer"] = (round_dir(out, x["round"]) / "engineer.json").exists()
     season["latest"] = max(built) if built else None
     season["repo"] = repo_url
     season["generated"] = datetime.now(timezone.utc).strftime("%d %B %Y")
@@ -140,6 +148,7 @@ def main() -> None:
     p.add_argument("--no-replay", action="store_true", help="skip the race replay (22 large downloads per race)")
     p.add_argument("--no-laps", action="store_true", help="skip every driver's qualifying lap (about 40 downloads per weekend)")
     p.add_argument("--refresh", action="store_true", help="rebuild every weekend already on the site")
+    p.add_argument("--only", choices=["engineer"], help="with --refresh or --round: rebuild just this file")
     p.add_argument("--out", default=str(ROOT / "docs"))
     p.add_argument("--repo-url", default="https://github.com/muzzkh/f1-ai")
     args = p.parse_args()
@@ -147,7 +156,7 @@ def main() -> None:
     if args.if_new and not (args.round or args.all or args.refresh) and is_current(out):
         print("site already shows the latest race weekend; nothing to do")
         return
-    build(out, args.year, args.round, args.all, args.repo_url, not args.no_replay, not args.no_laps, args.refresh)
+    build(out, args.year, args.round, args.all, args.repo_url, not args.no_replay, not args.no_laps, args.refresh, args.only)
 
 
 if __name__ == "__main__":

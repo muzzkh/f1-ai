@@ -51,7 +51,7 @@ export async function context() {
   return { season, round, dir: `r${String(round).padStart(2, "0")}`, info: season.rounds.find((x) => x.round === round) };
 }
 
-const PAGES = [["index.html", "Race"], ["duel.html", "Lap duel"], ["season.html", "Season"], ["drivers.html", "Drivers"], ["video.html", "Video lab"], ["about.html", "About"]];
+const PAGES = [["index.html", "Race"], ["duel.html", "Lap duel"], ["engineer.html", "Engineer"], ["season.html", "Season"], ["drivers.html", "Drivers"], ["video.html", "Video lab"], ["about.html", "About"]];
 
 /** "2 days 4 hours" until a moment, or null once it has passed. */
 export const until = (iso) => {
@@ -65,7 +65,7 @@ export const until = (iso) => {
 /** Fill the shared header and footer. `active` is the page file name. */
 export function shell(active, ctx) {
   const q = ctx.round !== ctx.season.latest ? `?r=${ctx.round}` : "";
-  const perRound = new Set(["index.html", "duel.html"]);
+  const perRound = new Set(["index.html", "duel.html", "engineer.html"]);
   const links = PAGES.map(([href, label]) =>
     `<a href="${href}${perRound.has(href) ? q : ""}"${href === active ? ' aria-current="page"' : ""}>${label}</a>`).join("");
   const options = ctx.season.rounds.filter((x) => x.built).map((x) =>
