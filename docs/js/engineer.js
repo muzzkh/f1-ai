@@ -39,7 +39,7 @@ $("drivers").innerHTML = E.drivers.map((d) =>
     <i class="${d.second ? "is-second" : ""}"></i>${d.code}${d.radio ? `<sup>${d.radio}</sup>` : ""}</a>`).join("");
 const withRadio = E.drivers.filter((d) => d.radio);
 $("radioNote").textContent = withRadio.length
-  ? `The small numbers count the radio messages broadcast from each car (${withRadio.length} of ${E.drivers.length} cars in this race). The timing feed carries those as recordings, not transcripts, and has nothing from the other cars.`
+  ? `The small numbers count the radio messages broadcast from each car (${withRadio.length} of ${E.drivers.length} cars in this race). The timing feed carries those as recordings and has nothing from the other cars. The words shown with each one come from speech recognition run by this project, not from the teams or the broadcaster.`
   : "No team radio was broadcast in the timing feed for this race, so the log shows strategy, passes and notices only.";
 
 // ---------- the log ----------
@@ -64,8 +64,11 @@ $("log").innerHTML = D.events.map((e, i) => {
   return `<li class="log__item is-${e.kind}" id="ev-${i}" data-group="${group}">
     <span class="log__lap t-num">${showLap ? lapText : ""}</span>
     <div class="log__card">
-      <header><em>${name}</em><b>${esc(e.kind === "radio" ? (e.after ? "After the flag" : "Message to or from the car") : e.title)}</b></header>
+      <header><em>${name}</em><b>${esc(e.kind === "radio" ? (e.after ? "After the flag" : e.text ? "" : "Message to or from the car") : e.title)}</b></header>
       ${e.detail ? `<p>${esc(e.detail)}</p>` : ""}
+      ${e.kind !== "radio" || e.text == null ? "" : e.text
+        ? `<blockquote>${esc(e.text)}</blockquote><small>Automatic transcript. It can be wrong and does not say who is speaking: check it against the recording.</small>`
+        : `<small>The speech model could not make this message out. Listen to the recording.</small>`}
       ${e.url ? `<audio controls preload="none" src="${esc(e.url)}"></audio>` : ""}
       ${ctxLine ? `<footer>${esc(ctxLine)}</footer>` : ""}
     </div></li>`;

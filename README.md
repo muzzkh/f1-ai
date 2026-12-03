@@ -72,8 +72,23 @@ already built.
 **Team radio.** The timing feed carries recordings of the messages that were
 broadcast, not transcripts, and only for some cars. The engineer page plays
 them from the official timing server at the point in the race where they
-happened; nothing is copied into this repository. The strategy readings beside
-them (undercut, covering a rival) are inferred from timing data.
+happened; the audio is not copied into this repository. The strategy readings
+beside them (undercut, covering a rival) are inferred from timing data.
+
+**Transcripts** are made by this project: `src/f1ai/radio.py` runs a
+speech-recognition model (faster-whisper, `small.en`) on each clip on the
+machine doing the build. Radio audio is noisy and full of jargon, so the text
+can be wrong, it does not say who is speaking, and clips the model is unsure
+of are left without a transcript. Every transcript is shown next to its
+recording. Speech recognition is optional:
+
+```bash
+.venv/Scripts/python.exe -m pip install -e ".[transcribe]"
+```
+
+Without it the site still builds, with recordings only. Transcripts already
+on the site are reused, so a rebuild only runs the model on new clips;
+`--no-transcripts` skips it altogether.
 
 The `Update website` workflow (`.github/workflows/update-site.yml`) runs every
 Monday at 06:00 UTC with `--if-new` and commits the result, so the site picks

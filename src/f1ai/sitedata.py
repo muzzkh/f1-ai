@@ -494,7 +494,7 @@ def _notice(message: str) -> str | None:
     return None
 
 
-def engineer_payload(race: data.Session) -> dict:
+def engineer_payload(race: data.Session, transcripts: dict[str, str] | None = None) -> dict:
     """Each driver's race as their engineer would log it: the radio messages
     that were broadcast (as recordings; the feed has no transcripts), pit
     stops and what they were trying to do, passes, safety cars and
@@ -502,6 +502,9 @@ def engineer_payload(race: data.Session) -> dict:
 
     The strategy readings (undercut, covering a rival) are inferred from
     timing data, not taken from the teams.
+
+    `transcripts` maps a recording's URL to its automatic transcript (see
+    `radio.py`): "" means the model could not make the clip out.
     """
     import re
 
@@ -686,7 +689,8 @@ def engineer_payload(race: data.Session) -> dict:
             n = lap_at(d, m.date)
             if (m.date - t0).total_seconds() < -900 or n > total + 1:
                 continue  # long before the start, or well after the flag
-            add(min(n, total), "radio", "Team radio", "", m.date, url=m.url, after=n > total)
+            add(min(n, total), "radio", "Team radio", "", m.date, url=m.url, after=n > total,
+                text=None if transcripts is None else transcripts.get(m.url))
 
         if pd.notna(row["Pos"]):
             gap = "" if pd.isna(row.get("Gap_s")) or not row.get("Gap_s") else f" {float(row['Gap_s']):.1f} s behind the winner."

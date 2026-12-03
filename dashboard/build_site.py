@@ -36,6 +36,31 @@ def round_dir(out: Path, rnd: int) -> Path:
     return out / "data" / f"r{rnd:02d}"
 
 
+TRANSCRIBE = True  # turned off by --no-transcripts
+
+
+def engineer_log(race, folder: Path) -> dict:
+    """The engineer's log, with radio transcripts when speech recognition is
+    installed. Transcripts already on the site are reused, so only new clips
+    are run through the model."""
+    from f1ai import radio
+
+    texts = None
+    if TRANSCRIBE and radio.available():
+        known = {}
+        try:
+            old = json.loads((folder / "engineer.json").read_text(encoding="utf-8"))
+            known = {e["url"]: e["text"] for d in old["drivers"] for e in d["events"] if e.get("url") and e.get("text") is not None}
+        except (OSError, json.JSONDecodeError, KeyError):
+            pass
+        urls = data.team_radio(race)["url"].tolist()
+        fresh = len([u for u in urls if u not in known])
+        if fresh:
+            print(f"  transcribing {fresh} radio clips")
+        texts = radio.transcribe_all(urls, known)
+    return sitedata.engineer_payload(race, texts)
+
+
 def is_current(out: Path) -> bool:
     """True when the built site already shows the latest finished race weekend."""
     try:
@@ -51,7 +76,7 @@ def build_round(out: Path, year: int, rnd: int, replay: bool = True, laps: bool 
     print(f"{race.title}")
     folder = round_dir(out, race.round)
     if only == "engineer":  # just this one file, for a quick backfill
-        write(folder / "engineer.json", sitedata.engineer_payload(race))
+        write(folder / "engineer.json", engineer_log(race, folder))
         return sitedata.styles(race)
     write(folder / "race.json", sitedata.race_payload(race))
     try:
@@ -62,7 +87,7 @@ def build_round(out: Path, year: int, rnd: int, replay: bool = True, laps: bool 
     except (data.DataError, ValueError, RuntimeError) as exc:
         print(f"  no lap duel for this weekend: {exc}")
     try:
-        write(folder / "engineer.json", sitedata.engineer_payload(race))
+        write(folder / "engineer.json", engineer_log(race, folder))
     except (data.DataError, ValueError, RuntimeError) as exc:
         print(f"  no engineer log for this weekend: {exc}")
     if replay:
@@ -149,9 +174,12 @@ def main() -> None:
     p.add_argument("--no-laps", action="store_true", help="skip every driver's qualifying lap (about 40 downloads per weekend)")
     p.add_argument("--refresh", action="store_true", help="rebuild every weekend already on the site")
     p.add_argument("--only", choices=["engineer"], help="with --refresh or --round: rebuild just this file")
+    p.add_argument("--no-transcripts", action="store_true", help="skip speech recognition on new team radio clips")
     p.add_argument("--out", default=str(ROOT / "docs"))
     p.add_argument("--repo-url", default="https://github.com/muzzkh/f1-ai")
     args = p.parse_args()
+    global TRANSCRIBE
+    TRANSCRIBE = not args.no_transcripts
     out = Path(args.out)
     if args.if_new and not (args.round or args.all or args.refresh) and is_current(out):
         print("site already shows the latest race weekend; nothing to do")

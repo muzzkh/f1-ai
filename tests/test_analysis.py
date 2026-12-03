@@ -178,3 +178,16 @@ def test_race_control_notices_are_put_in_plain_words():
     assert _notice("FIA STEWARDS: 5 SECOND TIME PENALTY FOR CAR 1 (VER) - SPEEDING IN THE PIT LANE") == "5-second time penalty"
     assert _notice("INCIDENT INVOLVING CAR 12 (ANT) NOTED - UNSAFE RELEASE") == "Noted by race control: unsafe release"
     assert _notice("WAVED BLUE FLAG FOR CAR 44 (HAM) TIMED AT 15:01:47") is None
+
+
+def test_radio_transcript_filtering():
+    from f1ai import radio
+
+    sure = {"text": " Box this lap, box. ", "avg_logprob": -0.3, "no_speech_prob": 0.05}
+    noise = {"text": " something inaudible", "avg_logprob": -1.6, "no_speech_prob": 0.2}
+    silent = {"text": " Thank you.", "avg_logprob": -0.4, "no_speech_prob": 0.9}
+    assert radio.keep([sure, noise, silent]) == "Box this lap, box."      # only the confident segment survives
+    assert radio.keep([noise, silent]) == ""                               # nothing sure enough: no transcript
+    assert radio.keep([{"text": "Thank you.", "avg_logprob": -0.2, "no_speech_prob": 0.1}]) == ""   # a stock phrase over noise
+    assert radio.transcribe_all([], {}) == {}
+    assert radio.transcribe_all(["u1"], {"u1": "kept"}) == {"u1": "kept"}  # known transcripts are reused, no model needed
