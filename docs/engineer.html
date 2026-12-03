@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race engineer · F1 AI</title>
+<meta name="description" content="One driver's race as their engineer lived it: the team radio that was broadcast, every pit stop and what it was trying to do, passes, safety cars and stewards' notices, lap by lap.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Race engineer · F1 AI">
+<meta property="og:description" content="One driver's race as their engineer lived it: the team radio that was broadcast, every pit stop and what it was trying to do, passes, safety cars and stewards' notices, lap by lap.">
+<meta property="og:image" content="https://muzzkh.github.io/f1-ai/assets/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%2316161a%22/><path d=%22M7 20l4-8h14l-4 8z%22 fill=%22%23e3262e%22/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,62..125,400..900&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,600;1,700;1,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header class="nav" id="nav"></header>
+<main>
+  <section class="hero" id="hero">
+    <div class="wrap">
+      <div class="hero__grid">
+        <div class="copy">
+          <p class="eyebrow t-label" id="eyebrow"></p>
+          <h1 class="t-display" id="title"></h1>
+          <div class="winner" id="who"></div>
+          <dl class="facts" id="facts"></dl>
+        </div>
+        <div class="stage">
+          <div class="layers"><span class="t-label">Position through the race</span><div class="legend" id="legend"></div></div>
+          <div id="racetrace"></div>
+          <p class="note">Select a marker to jump to that moment in the log below.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band--tight">
+    <div class="wrap">
+      <h3 class="t-label">Choose a driver</h3>
+      <div class="chips" id="drivers"></div>
+      <p class="note" id="radioNote"></p>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <header class="band__head"><h2 class="t-display">Lap by lap</h2>
+        <p>Everything that shaped this driver's race, in order, with where they stood at that moment. Strategy readings such as an undercut are worked out from the timing data; they are not the team's own words.</p></header>
+      <div class="log__bar">
+        <div class="seg" role="group" aria-label="Show" id="filters"></div>
+        <button class="btn" id="playAll" type="button" hidden>Play all radio in order</button>
+      </div>
+      <ol class="log" id="log"></ol>
+    </div>
+  </section>
+</main>
+<footer id="foot"></footer>
+<script type="module" src="js/engineer.js"></script>
+</body>
+</html>

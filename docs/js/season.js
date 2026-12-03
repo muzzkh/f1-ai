@@ -1,6 +1,6 @@
 // Season page: circuit calendar, championship progression, points grid.
 
-import { $, esc, el, context, shell, tip, focus, responsive } from "./lib.js";
+import { $, esc, el, context, shell, tip, focus, responsive, until } from "./lib.js";
 import { ramp } from "./track.js";
 import { lin, INK, label, path, driverChips, bars } from "./charts.js";
 
@@ -24,10 +24,16 @@ $("eyebrow").innerHTML = [`${run} of ${S.rounds.length} rounds run`, `Standings 
 $("title").innerHTML = `${S.year}<br><em>Season</em>`;
 const left = (S.rounds.length - run);
 $("tiles").innerHTML = [
-  ["Championship leader", lead.name, `${lead.team} · ${total(lead)} points`],
+  // 33 points is the most a driver can score in one weekend (win plus sprint win)
+  [total(lead) - total(second) > left * 33 ? "World champion" : "Championship leader", lead.name, `${lead.team} · ${total(lead)} points`],
   ["Lead over second", `${total(lead) - total(second)} pts`, `${second.name}, ${second.team}`],
   ["Constructors' leader", S.constructors[0]?.team ?? "-", `${S.constructors[0]?.points ?? 0} points`],
-  ["Still to run", `${left} round${left === 1 ? "" : "s"}`, S.rounds.find((r) => !r.done)?.name ?? "Season complete"],
+  (() => {
+    const next = S.rounds.find((r) => !r.done);
+    if (!next) return ["Season", "Complete", `${run} rounds run`];
+    const t = until(next.start);
+    return ["Next race", next.name.replace(" Grand Prix", ""), `${t ? `lights out in ${t}` : "under way"} · ${left} round${left === 1 ? "" : "s"} to go`];
+  })(),
 ].map(([k, v, n]) => `<div class="tile"><span class="t-label">${esc(k)}</span><b>${esc(v)}</b><small>${esc(n)}</small></div>`).join("");
 
 // ---------- calendar ----------

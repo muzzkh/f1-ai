@@ -1,6 +1,6 @@
 // Race weekend page: hero (result, circuit, live lap) and the race story below it.
 
-import { $, esc, el, lapTime, reduced, params, context, shell, load, COMPOUND, compoundName, inkOn } from "./lib.js";
+import { $, esc, el, lapTime, reduced, params, context, shell, load, COMPOUND, compoundName, inkOn, until } from "./lib.js";
 import { Track, ramp, PEDAL } from "./track.js";
 import { cluster } from "./cluster.js";
 import { elevation } from "./track3d.js";
@@ -184,13 +184,14 @@ if (params.get("view") === "3d") { setView("3d"); render(); relief.draw(); }
 
 // ---------- classification ----------
 const top = R.slice(0, 10), maxGap = Math.max(...top.map((d) => d.gap ?? 0)) || 1;
+const rowTag = ctx.info.engineer ? "a" : "div";
 $("rows").innerHTML = top.map((d, i) => `
-  <div class="row" style="--team:${d.color}">
+  <${rowTag} class="row" style="--team:${d.color}"${ctx.info.engineer ? ` href="engineer.html?d=${d.code}${ctx.round !== ctx.season.latest ? `&r=${ctx.round}` : ""}" title="Follow ${esc(d.name)}'s race"` : ""}>
     <span class="p t-num">${d.pos ?? "-"}</span><span class="bar"></span><span class="code">${esc(d.code)}</span>
     <span class="who"><b>${esc(d.name)}</b><small>${esc(d.team)}</small></span>
     <span class="gapbar${d.gap == null && i ? " is-lapped" : ""}"><i style="width:${d.gap ? Math.max(1.5, (d.gap / maxGap) * 100) : 0}%"></i></span>
     <span class="gap t-num">${i === 0 ? "Winner" : d.gap != null ? "+" + d.gap.toFixed(3) : esc(d.status)}</span>
-  </div>`).join("");
+  </${rowTag}>`).join("");
 
 // ---------- race story ----------
 const order = D.story.series.map((s) => s.code);
@@ -200,12 +201,28 @@ storyChart($("positions"), D, { key: "pos", height: 460, yMax: order.length, sta
 const finite = D.story.series.flatMap((s) => s.gap.filter((v) => v != null)).sort((a, b) => a - b);
 const gapMax = Math.min(120, Math.ceil((finite[Math.floor(finite.length * 0.9)] || 60) / 10) * 10);
 storyChart($("gaps"), D, { key: "gap", height: 380, yMax: gapMax, aria: "Gap of every driver to the race leader at the end of each lap" });
+if (D.story.series[0]?.lap && D.pace.length) {
+  const clean = D.pace.flatMap((p) => p.times).sort((a, b) => a - b);
+  storyChart($("laptimes"), D, { key: "lap", height: 380, flip: true, yMin: clean[0] - 0.4, yMax: clean[Math.floor(clean.length * 0.97)] + 1,
+    aria: "Lap time of every driver on each lap" });
+} else {
+  $("laptimes").previousElementSibling.hidden = true; $("laptimes").hidden = true; $("laptimes").nextElementSibling.hidden = true;
+}
 
 // ---------- tyres and pace ----------
 const used = [...new Set(D.stints.flatMap((r) => r.stints.map((s) => s.compound)))];
 compoundLegend($("compounds"), ["SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET"].filter((c) => used.includes(c)));
 stintRibbons($("stints"), D.stints, DR, E.laps);
 paceStrips($("pace"), D.pace, DR);
+const stops = (D.pits || []).slice(0, 10);
+if (stops.length) {
+  bars($("pits"), stops.map((s) => ({ label: `${s.code} · lap ${s.lap ?? "-"}`, value: s.seconds, colour: DR[s.code]?.color })), { format: (v) => `${v.toFixed(1)} s` });
+  $("pitNote").textContent = stops[0].measure === "stop"
+    ? "Time stationary in the pit box, from the timing feed."
+    : "Time spent in the pit lane from entry to exit; the feed has no stationary times for this race.";
+} else {
+  $("pits").previousElementSibling.hidden = true; $("pitNote").hidden = true;
+}
 
 // ---------- strategy model ----------
 const S = D.strategy, box = $("strategy");
@@ -242,3 +259,24 @@ if (ctx.info.replay) {
   $("replaySection").hidden = true;
 }
 $("duelLink").href = `duel.html${ctx.round !== ctx.season.latest ? `?r=${ctx.round}` : ""}`;
+
+// ---------- up next (home page only) ----------
+const next = ctx.season.rounds.find((r) => !r.done);
+if (next && ctx.round === ctx.season.latest) {
+  const strip = document.createElement("section");
+  strip.className = "upnext";
+  const draw = () => {
+    const left = until(next.start);
+    strip.innerHTML = `<div class="wrap"><span class="t-label">Up next · round ${next.round}</span>
+      <b class="t-display">${esc(next.name)}</b><span>${esc(next.circuit ?? "")} · ${esc(next.date)}</span>
+      <em class="t-num">${left ? `lights out in ${left}` : "race weekend under way"}</em></div>`;
+  };
+  draw();
+  setInterval(draw, 60000);
+  $("hero").after(strip);
+}
+
+// space bar plays and pauses the lap
+document.addEventListener("keydown", (ev) => {
+  if (ev.code === "Space" && !/^(INPUT|SELECT|BUTTON|TEXTAREA|A)$/.test(document.activeElement?.tagName ?? "")) { ev.preventDefault(); $("play").click(); }
+});

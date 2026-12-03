@@ -166,6 +166,7 @@ def schedule(year: int) -> pd.DataFrame:
                 "Sessions": [c for c in _SESSION_ORDER if c in codes],
                 "MeetingKey": m["meeting_key"],
                 "CircuitKey": m.get("circuit_key"),
+                "RaceStart": pd.Timestamp(codes["R"]["date_start"]),
                 "_sessions": codes,
             }
         )
@@ -237,6 +238,7 @@ class Session:
     race_control: pd.DataFrame
     total_laps: int
     _tel_cache: dict = field(default_factory=dict, repr=False)
+    pits: pd.DataFrame = field(default_factory=pd.DataFrame, repr=False)  # Driver, LapNumber, Lane, Stop (s)
 
     @property
     def is_race(self) -> bool:
@@ -457,6 +459,12 @@ def load_session(year: int, event: int | str, session: str = "R") -> Session:
             date_start=pd.Timestamp(meta["date_start"]), date_end=end,
             drivers=drivers, laps=laps, results=results, weather=weather, race_control=rc, total_laps=total,
         )
+        codes = dict(zip(drivers["DriverNumber"], drivers["Driver"]))
+        ses.pits = pd.DataFrame(
+            [{"Driver": codes[p["driver_number"]], "LapNumber": p.get("lap_number"),
+              "Lane": p.get("lane_duration") or p.get("pit_duration"), "Stop": p.get("stop_duration")}
+             for p in raw["pit"] if p.get("driver_number") in codes],
+            columns=["Driver", "LapNumber", "Lane", "Stop"])
         _SESSIONS[key] = ses
         return ses
 
@@ -703,3 +711,16 @@ def neutralised(ses: Session) -> list[tuple[pd.Timestamp, pd.Timestamp, str]]:
         return []
     rc["date"] = _utc(rc["date"])
     return _neutralised_intervals(rc)
+
+
+def team_radio(ses: Session) -> pd.DataFrame:
+    """Radio messages that were broadcast: date, Driver, url (an MP3 on the
+    official timing server). The feed has recordings only, no transcripts,
+    and covers only the drivers whose messages went out on the broadcast."""
+    raw = pd.DataFrame(_openf1("team_radio", session_key=ses.session_key))
+    cols = ["date", "Driver", "url"]
+    if raw.empty:
+        return pd.DataFrame(columns=cols)
+    codes = dict(zip(ses.drivers["DriverNumber"], ses.drivers["Driver"]))
+    out = pd.DataFrame({"date": _utc(raw["date"]), "Driver": raw["driver_number"].map(codes), "url": raw["recording_url"]})
+    return out.dropna(subset=["Driver", "url"]).sort_values("date").reset_index(drop=True)

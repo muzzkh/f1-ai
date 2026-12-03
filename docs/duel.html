@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lap duel · F1 AI</title>
 <meta name="description" content="Two qualifying laps raced against each other on the real circuit, with live gauges, the gap around the lap and every corner compared.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230a0b0d%22/><path d=%22M7 20l4-8h14l-4 8z%22 fill=%22%23a26bff%22/></svg>">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Lap duel · F1 AI">
+<meta property="og:description" content="Two qualifying laps raced against each other on the real circuit, with live gauges, the gap around the lap and every corner compared.">
+<meta property="og:image" content="https://muzzkh.github.io/f1-ai/assets/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%2316161a%22/><path d=%22M7 20l4-8h14l-4 8z%22 fill=%22%23e3262e%22/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,62..125,400..900&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,600;1,700;1,800&display=swap" rel="stylesheet">
@@ -18,6 +23,7 @@
   <section class="hero hero--duel">
     <div class="wrap">
       <p class="eyebrow t-label" id="eyebrow"></p>
+      <form class="pick" id="pick" hidden></form>
       <div class="versus" id="versus"></div>
       <div class="duel">
         <div class="duel__side" id="sideA"></div>
@@ -50,6 +56,13 @@
       <header class="band__head"><h2 class="t-display">Corner by corner</h2>
         <p>Each driver's line through every corner, from GPS. Dots mark the slowest point, ticks where braking starts. Positions are sampled about four times a second, so treat lines and gains as indicative.</p></header>
       <div class="corners" id="corners"></div>
+    </div>
+  </section>
+  <section class="band" id="orderBand" hidden>
+    <div class="wrap">
+      <header class="band__head"><h2 class="t-display">Qualifying order</h2>
+        <p>The full classification, with each driver's best lap against the quickest of the session. Pick any row to put that driver up against the pole-sitter.</p></header>
+      <div class="rows" id="order"></div>
     </div>
   </section>
 </main>

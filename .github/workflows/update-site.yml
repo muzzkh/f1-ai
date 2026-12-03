@@ -34,6 +34,11 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
+      # Speech recognition is left out on purpose: Formula 1's timing server
+      # refuses to send the radio recordings to GitHub's machines (HTTP 403),
+      # so a new race is published with recordings only. Transcripts are added
+      # by a build on your own computer (see "Team radio" in the README), and
+      # this job keeps every transcript that is already on the site.
       - name: Install
         run: python -m pip install -e .
 

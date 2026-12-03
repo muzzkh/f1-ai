@@ -43,14 +43,17 @@ step) that draw everything from JSON files in `docs/data/`.
 
 | Page | What is on it |
 |---|---|
-| `index.html` (Race) | Result, the real circuit with the race's fastest lap replaying on it (speed, gear and pedal layers, flat or in 3D with elevation), live instrument cluster, classification, full race replay, position and gap charts, tyre strategy, pace, strategy model |
-| `duel.html` | The two fastest qualifying laps raced against each other: both cars on the circuit, twin clusters, synced traces, every corner compared |
-| `season.html` | Calendar of every circuit outline, championship progression, points by round |
+| `index.html` (Race) | Result, the real circuit with the race's fastest lap replaying on it (speed, gear and pedal layers, flat or in 3D with elevation), live instrument cluster, classification, full race replay, position, gap and lap-time charts, tyre strategy, quickest pit stops, pace, strategy model |
+| `duel.html` | Any two drivers' qualifying laps raced against each other: both cars on the circuit, twin clusters, synced traces, every corner compared, plus the full qualifying order |
+| `engineer.html` | One driver's race as a log: the team radio that was broadcast (as recordings), each pit stop and what it was up against, passes, safety cars and stewards' notices, with the car's position, tyres and gap at every moment |
+| `season.html` | Calendar of every circuit outline, championship progression, points by round, countdown to the next race |
+| `drivers.html` | Every team's pair: season totals, results race by race, and the team-mate head-to-head on the grid, at the flag and on race pace |
 | `video.html` | The video reader at work: frames, the regions it reads, what it read against the truth |
 | `about.html` | The project, the MCP tools, how to run it |
 
-`?r=12` on the race and duel pages opens another weekend. `?t=31.5` opens the
-lap paused at that moment.
+`?r=12` on the race and duel pages opens another weekend, `?a=VER&b=HAM` on
+the duel page picks the two drivers, and `?t=31.5` opens the lap paused at that
+moment. The space bar plays and pauses the lap on the race page.
 
 Build the data:
 
@@ -60,8 +63,42 @@ Build the data:
 
 That builds the latest finished weekend plus the season, video lab and tool
 list. `--round 12` builds one weekend, `--all` every finished weekend not
-built yet, `--no-replay` skips the race replay (22 large downloads per race),
-`--if-new` does nothing when the latest weekend is already built.
+built yet, `--refresh` rebuilds every weekend already on the site (after a
+change to what the files hold), `--no-replay` skips the race replay (22 large
+downloads per race), `--no-laps` skips every driver's qualifying lap (about 40
+downloads per weekend), `--if-new` does nothing when the latest weekend is
+already built.
+
+**Team radio.** The timing feed carries recordings of the messages that were
+broadcast, not transcripts, and only for some cars. The engineer page plays
+them from the official timing server at the point in the race where they
+happened; the audio is not copied into this repository. The strategy readings
+beside them (undercut, covering a rival) are inferred from timing data.
+
+**Transcripts** are made by this project: `src/f1ai/radio.py` runs a
+speech-recognition model (faster-whisper, `small.en`) on each clip on the
+machine doing the build. Radio audio is noisy and full of jargon, so the text
+can be wrong, it does not say who is speaking, and clips the model is unsure
+of are left without a transcript. Every transcript is shown next to its
+recording. Speech recognition is optional:
+
+```bash
+.venv/Scripts/python.exe -m pip install -e ".[transcribe]"
+```
+
+Without it the site still builds, with recordings only. Transcripts already
+on the site are always kept, so a rebuild only runs the model on new clips;
+`--no-transcripts` skips the model altogether.
+
+**Transcripts are made on your own computer, not on GitHub.** Formula 1's
+timing server refuses to send the recordings to GitHub's machines (HTTP 403),
+so the weekly workflow publishes a new race with recordings only. To add the
+words for the latest race, run this and push the change:
+
+```bash
+.venv/Scripts/python.exe dashboard/build_site.py --only engineer
+git add docs && git commit -m "Team radio transcripts" && git push
+```
 
 The `Update website` workflow (`.github/workflows/update-site.yml`) runs every
 Monday at 06:00 UTC with `--if-new` and commits the result, so the site picks

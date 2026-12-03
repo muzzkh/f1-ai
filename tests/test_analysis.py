@@ -116,3 +116,78 @@ def test_projection_onto_path():
 def test_format_laptime():
     assert an.format_laptime(87.47) == "1:27.470"
     assert an.format_laptime(float("nan")) == "-"
+
+
+def test_drivers_page_head_to_head():
+    from f1ai import sitedata
+
+    def race(rnd, rows, pace):
+        return {"event": {"round": rnd, "name": f"Race {rnd}"},
+                "drivers": {r[0]: {"number": i} for i, r in enumerate(rows, start=1)},
+                "results": [{"code": c, "name": c, "team": t, "color": "#111111", "pos": p, "grid": g, "points": pts,
+                             "status": "Finished" if p else "DNF"} for c, t, p, g, pts in rows],
+                "pace": [{"code": c, "median": m} for c, m in pace.items()]}
+
+    races = [
+        race(1, [("AAA", "Red", 1, 2, 25), ("BBB", "Red", 2, 1, 18), ("CCC", "Blue", 3, 3, 15)], {"AAA": 90.0, "BBB": 90.4}),
+        race(2, [("BBB", "Red", 1, 1, 25), ("AAA", "Red", None, 2, 0), ("CCC", "Blue", 2, 3, 18)], {"BBB": 91.0}),
+        race(3, [("AAA", "Red", 1, 1, 25), ("BBB", "Red", 3, 2, 15), ("CCC", "Blue", 2, 3, 18)], {"AAA": 89.0, "BBB": 89.2}),
+    ]
+    season = {"year": 2025, "drivers": [{"code": "AAA", "points": [25, 25, 50]}, {"code": "BBB", "points": [18, 43, 58]}],
+              "constructors": [{"team": "Red", "points": 108}]}
+    out = sitedata.drivers_payload(races, season)
+    red = next(t for t in out["teams"] if t["team"] == "Red")
+    h = red["h2h"]
+    a_first = h["a"] == "AAA"
+    assert sorted([h["a"], h["b"]]) == ["AAA", "BBB"]
+    assert h["grid"] == ([1, 2] if a_first else [2, 1])          # AAA started ahead once in three
+    assert h["race"] == ([2, 0] if a_first else [0, 2])          # the retirement is not counted
+    assert h["pace_gap"] == pytest.approx(-0.3 if a_first else 0.3, abs=1e-6) and h["pace_rounds"] == 2
+    aaa = next(d for d in red["drivers"] if d["code"] == "AAA")
+    assert (aaa["wins"], aaa["podiums"], aaa["starts"], aaa["points"]) == (2, 2, 3, 50)   # official points win over summed ones
+    assert aaa["gained"] == 1 and aaa["avg_finish"] == 1.0
+    assert out["teams"][0]["team"] == "Red" and out["constructors"]["Red"] == 108
+
+
+def test_engineer_log(race, monkeypatch):
+    from f1ai import data, sitedata
+
+    start = race.laps["LapStart"].min()
+    monkeypatch.setattr(data, "team_radio", lambda ses: pd.DataFrame(
+        {"date": [start + pd.Timedelta(seconds=600)], "Driver": ["AAA"], "url": ["https://example.test/clip.mp3"]}))
+    monkeypatch.setattr(data, "overtakes", lambda ses: pd.DataFrame(columns=["date", "by", "on", "position"]))
+    out = sitedata.engineer_payload(race)
+    log = {d["code"]: d for d in out["drivers"]}
+    kinds = [e["kind"] for e in log["AAA"]["events"]]
+    assert kinds[0] == "start" and kinds[-1] == "finish" and kinds.count("pit") == 1
+    radio = next(e for e in log["AAA"]["events"] if e["kind"] == "radio")
+    assert radio["url"].endswith("clip.mp3") and radio["lap"] == 7        # 600 s at about 90 s a lap
+    assert radio["tyre"] == "MEDIUM" and radio["pos"] == 1                # the situation at that moment
+    assert log["AAA"]["radio"] == 1 and log["BBB"]["radio"] == 0
+    stop = next(e for e in log["AAA"]["events"] if e["kind"] == "pit")
+    assert stop["lap"] == 20 and "mediums" in stop["detail"] and "hards" in stop["title"]
+    assert [e["lap"] for e in log["DDD"]["events"] if e["kind"] == "pit"] == [15, 40]
+    assert len(log["AAA"]["places"]) == TOTAL + 1
+
+
+def test_race_control_notices_are_put_in_plain_words():
+    from f1ai.sitedata import _notice
+
+    assert _notice("CAR 44 (HAM) TIME 1:23.456 DELETED - TRACK LIMITS AT TURN 4 LAP 12 15:01:02") == \
+        "Lap time 1:23.456 deleted for track limits at turn 4"
+    assert _notice("FIA STEWARDS: 5 SECOND TIME PENALTY FOR CAR 1 (VER) - SPEEDING IN THE PIT LANE") == "5-second time penalty"
+    assert _notice("INCIDENT INVOLVING CAR 12 (ANT) NOTED - UNSAFE RELEASE") == "Noted by race control: unsafe release"
+    assert _notice("WAVED BLUE FLAG FOR CAR 44 (HAM) TIMED AT 15:01:47") is None
+
+
+def test_radio_transcript_filtering():
+    from f1ai import radio
+
+    sure = {"text": " Box this lap, box. ", "avg_logprob": -0.3, "no_speech_prob": 0.05}
+    noise = {"text": " something inaudible", "avg_logprob": -1.6, "no_speech_prob": 0.2}
+    silent = {"text": " Thank you.", "avg_logprob": -0.4, "no_speech_prob": 0.9}
+    assert radio.keep([sure, noise, silent]) == "Box this lap, box."      # only the confident segment survives
+    assert radio.keep([noise, silent]) == ""                               # nothing sure enough: no transcript
+    assert radio.keep([{"text": "Thank you.", "avg_logprob": -0.2, "no_speech_prob": 0.1}]) == ""   # a stock phrase over noise
+    assert radio.transcribe_all([], {}) == {}
+    assert radio.transcribe_all(["u1"], {"u1": "kept"}) == {"u1": "kept"}  # known transcripts are reused, no model needed
