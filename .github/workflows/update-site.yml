@@ -13,10 +13,6 @@ on:
         description: Rebuild even if the site already shows the latest race
         type: boolean
         default: false
-      retranscribe:
-        description: Run speech recognition again on the latest race's team radio
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -38,13 +34,17 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
+      # Speech recognition is left out on purpose: Formula 1's timing server
+      # refuses to send the radio recordings to GitHub's machines (HTTP 403),
+      # so a new race is published with recordings only. Transcripts are added
+      # by a build on your own computer (see "Team radio" in the README), and
+      # this job keeps every transcript that is already on the site.
       - name: Install
-        run: python -m pip install -e ".[transcribe]"
+        run: python -m pip install -e .
 
       - name: Build site
         env:
           FORCE: ${{ inputs.force }}
-          F1AI_RETRANSCRIBE: ${{ inputs.retranscribe && '1' || '' }}
         run: |
           if [ "$FORCE" = "true" ]; then
             python dashboard/build_site.py --repo-url "https://github.com/${{ github.repository }}"

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,31 +45,25 @@ def engineer_log(race, folder: Path) -> dict:
     are run through the model."""
     from f1ai import radio
 
-    texts = None
+    known = {}  # transcripts already on the site are kept whether or not the model runs this time
+    try:
+        old = json.loads((folder / "engineer.json").read_text(encoding="utf-8"))
+        known = {e["url"]: e["text"] for d in old["drivers"] for e in d["events"] if e.get("url") and e.get("text") is not None}
+    except (OSError, json.JSONDecodeError, KeyError):
+        pass
+    texts = dict(known)
     if TRANSCRIBE and radio.available():
-        known = {}
-        try:
-            old = json.loads((folder / "engineer.json").read_text(encoding="utf-8"))
-            known = {e["url"]: e["text"] for d in old["drivers"] for e in d["events"] if e.get("url") and e.get("text") is not None}
-        except (OSError, json.JSONDecodeError, KeyError):
-            pass
-        again = os.environ.get("F1AI_RETRANSCRIBE") == "1"  # run every clip again (used to test the workflow)
         urls = data.team_radio(race)["url"].tolist()
-        fresh = len([u for u in urls if again or u not in known])
+        fresh = len([u for u in dict.fromkeys(urls) if u not in known])
         if fresh:
             print(f"  transcribing {fresh} radio clips")
         radio.errors.clear()
-        texts = radio.transcribe_all(urls, {} if again else known)
+        texts.update(radio.transcribe_all(urls, known))
         failed = len([u for u in dict.fromkeys(urls) if u not in texts])
         if failed:  # say so: a clip that fails is otherwise just a recording with no words
             why = max(set(radio.errors), key=radio.errors.count) if radio.errors else "no reason recorded"
             print(f"  {failed} of {len(set(urls))} radio clips could not be transcribed ({why})")
-            if os.environ.get("GITHUB_ACTIONS"):
-                print(f"::warning title=Team radio::{failed} clips could not be transcribed ({why})")
-            if again and failed == len(set(urls)):
-                raise SystemExit("speech recognition test failed: no clip could be transcribed")
-        texts = {**known, **texts}  # a clip that failed this time keeps the transcript it already had
-    return sitedata.engineer_payload(race, texts)
+    return sitedata.engineer_payload(race, texts or None)
 
 
 def is_current(out: Path) -> bool:
@@ -159,7 +152,7 @@ def build(out: Path, year: int | None, rounds: list[int] | None, everything: boo
 
     write(out / "data" / "cluster.json", cluster.SPEC)
     write(out / "data" / "about.json", sitedata.about_payload())
-    if built:
+    if built and not only:
         try:
             quali = data.load_session(year, max(built), "Q")
             print("video lab")

@@ -87,8 +87,18 @@ recording. Speech recognition is optional:
 ```
 
 Without it the site still builds, with recordings only. Transcripts already
-on the site are reused, so a rebuild only runs the model on new clips;
-`--no-transcripts` skips it altogether.
+on the site are always kept, so a rebuild only runs the model on new clips;
+`--no-transcripts` skips the model altogether.
+
+**Transcripts are made on your own computer, not on GitHub.** Formula 1's
+timing server refuses to send the recordings to GitHub's machines (HTTP 403),
+so the weekly workflow publishes a new race with recordings only. To add the
+words for the latest race, run this and push the change:
+
+```bash
+.venv/Scripts/python.exe dashboard/build_site.py --only engineer
+git add docs && git commit -m "Team radio transcripts" && git push
+```
 
 The `Update website` workflow (`.github/workflows/update-site.yml`) runs every
 Monday at 06:00 UTC with `--if-new` and commits the result, so the site picks
